@@ -2,6 +2,72 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-11: Dependency cooldown of 14 days
+CI rejects a pinned GitHub Action, OpenTofu provider or tool released less
+than 14 days ago (`scripts/check-cooldown.sh`, value in `ci/tools.env`). A
+release date that cannot be found counts as a failure. Cost: security fixes
+arrive up to two weeks late unless someone overrides the cooldown on
+purpose in a reviewed change.
+
+## 2026-12-11: Budgets are four tag-filtered monthly budgets
+`nulldevice-monthly-100`, `-500`, `-1000` and `-2500`, each emailing when
+actual spend tagged `Project=nulldevice` passes its amount. Four budgets
+instead of one with four thresholds, so the email subject says which line
+was crossed. They are alarms, not limits. They count nothing until the
+owner activates `Project` as a cost allocation tag (the role is not allowed
+to), and they miss untagged spend such as data transfer that cannot be
+tagged.
+
+## 2026-12-11: Network is one VPC with one NAT gateway
+`10.64.0.0/16` in us-east-2: two private subnets in two zones, and one
+small subnet that holds only the NAT gateway. No subnet hands out public
+addresses. One NAT gateway instead of one per zone: if its zone fails,
+outbound internet stops for the other zone too. Accepted for dev; revisit
+before launch. Price on 2026-12-11 from the AWS Price List API: 0.045 USD
+per hour for the gateway plus 0.005 USD per hour for its public IPv4
+address, about 1.20 USD a day (36.50 a month), plus 0.045 USD per GB
+processed. No security groups yet: the boundary only lets the role change
+tagged EC2 resources, and that needs a test with security group rules
+before the first instance.
+
+## 2026-12-11: CI gets a read-only role, applying stays manual
+`nulldevice-github-ci` can be assumed only by GitHub Actions running on the
+main branch of this repository, through the account's existing GitHub OIDC
+provider (looked up, never created or changed). It carries
+`nulldevice-boundary` and can only read: enough to run `plan` and detect
+drift. Pull requests, including those from forks, get no cloud access.
+
+## 2026-12-11: OpenTofu, with state in S3 and S3-native locking
+Chosen over CDK: plain declarative files that a self-hoster can read and
+run against their own account, no build step, and `plan` gives an exact
+no-drift check. OpenTofu over Terraform for the open licence, which matters
+for a public project others will run. Provider `hashicorp/aws` pinned to an
+exact version with a committed lock file.
+
+State lives in an S3 bucket named `nulldevice-tfstate-<random>` in
+us-east-2: versioned, encrypted, public access blocked, TLS only. Locking
+uses S3 conditional writes (`use_lockfile`), so no DynamoDB table (which
+the boundary does not allow anyway). The bucket name is not committed:
+`scripts/tf.sh` finds the bucket by its tags and passes it at init time.
+The alarm email and repository name are passed as variables the same way.
+Two roots: `infra/state` (the bucket itself) and `infra/dev`.
+
+## 2026-12-11: The live boundary is stricter than first drafted
+The owner tightened `nulldevice-boundary` after the first draft.
+`docs/owner/boundary-policy.json` now matches the live policy (read back
+from AWS, account ID replaced by a placeholder). Differences that matter:
+- no IAM users, access keys or login profiles, and no role chaining;
+- `Project` and `Owner` tags on EC2 resources can be set only when the
+  resource is created, never changed afterwards;
+- CloudWatch is limited to reading, metric data and alarms named
+  `nulldevice-*`;
+- cost allocation tags can be listed but not activated.
+
+## 2026-12-11: No second CloudTrail trail for now
+The account already has a multi-region trail. A second trail would record
+the same management events again and be billed for the copies. Proposed:
+rely on the existing trail. The owner decides (see `OWNER-TODO.md`).
+
 ## 2026-12-11: Nothing of the operator's goes in the public repository
 No AWS account IDs, email addresses, keys, hostnames or billing identifiers.
 Policies and infrastructure code use placeholders and variables.
@@ -48,5 +114,6 @@ Phase 2 and is tested only against Polar's sandbox.
 - No spending ceiling; budget alarms at 100, 500, 1,000 and 2,500 USD a month.
 
 ## Open
-- Infrastructure-as-code tool (Terraform/OpenTofu or CDK): decided when the
-  first resource is created.
+- GuardDuty and the S3 account-level public access block: owner's decision.
+- Whether to keep relying on the account's existing CloudTrail trail.
+- Mac Dedicated Host quota numbers (`docs/mac-host-quota-requests.md`).

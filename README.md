@@ -48,7 +48,11 @@ code, not a fork of it.
 | `ROADMAP.md` | Phases and the rules that hold in all of them |
 | `docs/DECISIONS.md` | What was decided and why |
 | `docs/owner/` | The permissions boundary that fences the project inside a shared cloud account |
-| `scripts/check-no-private.sh` | Fails if an account ID, access key or email address is committed |
+| `infra/` | OpenTofu code: the state bucket, budgets, a private network, the CI role |
+| `scripts/tf.sh` | Runs OpenTofu with the remote state and variables filled in |
+| `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
+| `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
+| `docs/billing-polar.md` | Payments design (not built yet) |
 | `assets/` | The header animation, as SVG and as Lottie |
 
 ## Security

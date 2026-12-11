@@ -5,31 +5,75 @@
       "Sid": "AllowPhase0Services",
       "Effect": "Allow",
       "Action": [
-        "ec2:*", "s3:*", "kms:*", "logs:*", "cloudwatch:*", "sns:*",
-        "secretsmanager:*", "cloudtrail:*", "budgets:*", "tag:*",
-        "iam:*", "sts:*", "pricing:*",
-        "ce:ListCostAllocationTags", "ce:UpdateCostAllocationTagsStatus", "ce:GetCostAndUsage",
-        "servicequotas:Get*", "servicequotas:List*", "servicequotas:RequestServiceQuotaIncrease"
+        "ec2:*",
+        "s3:*",
+        "kms:*",
+        "logs:*",
+        "cloudwatch:Describe*",
+        "cloudwatch:Get*",
+        "cloudwatch:List*",
+        "cloudwatch:PutMetricData",
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DeleteAlarms",
+        "sns:*",
+        "secretsmanager:*",
+        "cloudtrail:*",
+        "budgets:*",
+        "tag:*",
+        "iam:*",
+        "sts:GetCallerIdentity",
+        "pricing:*",
+        "ce:ListCostAllocationTags",
+        "ce:GetCostAndUsage",
+        "servicequotas:Get*",
+        "servicequotas:List*",
+        "servicequotas:RequestServiceQuotaIncrease"
       ],
       "Resource": "*"
     },
     {
       "Sid": "DenyOtherRegions",
       "Effect": "Deny",
-      "NotAction": ["iam:*", "sts:*", "budgets:*", "ce:*", "pricing:*"],
+      "NotAction": [
+        "iam:*",
+        "sts:*",
+        "budgets:*",
+        "ce:*",
+        "pricing:*"
+      ],
       "Resource": "*",
       "Condition": {
-        "StringNotEquals": { "aws:RequestedRegion": ["us-east-2", "us-west-2", "us-east-1"] }
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "us-east-2",
+            "us-west-2",
+            "us-east-1"
+          ]
+        }
       }
     },
     {
       "Sid": "IamWritesOnlyOnNulldeviceNames",
       "Effect": "Deny",
       "Action": [
-        "iam:Create*", "iam:Delete*", "iam:Put*", "iam:Attach*", "iam:Detach*",
-        "iam:Update*", "iam:Tag*", "iam:Untag*", "iam:Add*", "iam:Remove*",
-        "iam:Set*", "iam:Upload*", "iam:Enable*", "iam:Deactivate*",
-        "iam:Change*", "iam:Reset*", "iam:Resync*", "iam:PassRole"
+        "iam:Create*",
+        "iam:Delete*",
+        "iam:Put*",
+        "iam:Attach*",
+        "iam:Detach*",
+        "iam:Update*",
+        "iam:Tag*",
+        "iam:Untag*",
+        "iam:Add*",
+        "iam:Remove*",
+        "iam:Set*",
+        "iam:Upload*",
+        "iam:Enable*",
+        "iam:Deactivate*",
+        "iam:Change*",
+        "iam:Reset*",
+        "iam:Resync*",
+        "iam:PassRole"
       ],
       "NotResource": [
         "arn:aws:iam::ACCOUNT_ID:role/nulldevice-*",
@@ -43,22 +87,36 @@
       "Sid": "NewRolesMustCarryThisBoundary",
       "Effect": "Deny",
       "Action": [
-        "iam:CreateRole", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
-        "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:PutRolePermissionsBoundary"
+        "iam:CreateRole",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:PutRolePermissionsBoundary"
       ],
       "Resource": "arn:aws:iam::ACCOUNT_ID:role/nulldevice-*",
       "Condition": {
-        "StringNotEquals": { "iam:PermissionsBoundary": "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-boundary" }
+        "StringNotEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-boundary"
+        }
       }
     },
     {
       "Sid": "BoundaryAndBootstrapRoleAreOwnerOnly",
       "Effect": "Deny",
       "Action": [
-        "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion",
-        "iam:SetDefaultPolicyVersion", "iam:DeleteRolePermissionsBoundary",
-        "iam:UpdateAssumeRolePolicy", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
-        "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:DeleteRole", "iam:UpdateRole"
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:DeleteRole",
+        "iam:UpdateRole"
       ],
       "Resource": [
         "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-boundary",
@@ -81,31 +139,63 @@
       "Sid": "Ec2ChangesOnlyOnTaggedResources",
       "Effect": "Deny",
       "Action": [
-        "ec2:Terminate*", "ec2:Stop*", "ec2:Start*", "ec2:Reboot*", "ec2:Delete*",
-        "ec2:Modify*", "ec2:Detach*", "ec2:Disassociate*", "ec2:Release*",
-        "ec2:Revoke*", "ec2:Authorize*", "ec2:Replace*", "ec2:Reset*",
-        "ec2:Deregister*", "ec2:Enable*", "ec2:Disable*"
+        "ec2:Terminate*",
+        "ec2:Stop*",
+        "ec2:Start*",
+        "ec2:Reboot*",
+        "ec2:Delete*",
+        "ec2:Modify*",
+        "ec2:Detach*",
+        "ec2:Disassociate*",
+        "ec2:Release*",
+        "ec2:Revoke*",
+        "ec2:Authorize*",
+        "ec2:Replace*",
+        "ec2:Reset*",
+        "ec2:Deregister*",
+        "ec2:Enable*",
+        "ec2:Disable*"
       ],
       "Resource": "*",
-      "Condition": { "StringNotEquals": { "aws:ResourceTag/Project": "nulldevice" } }
+      "Condition": {
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
     },
     {
       "Sid": "KmsOnlyTaggedKeys",
       "Effect": "Deny",
       "Action": [
-        "kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:ReEncrypt*",
-        "kms:CreateGrant", "kms:PutKeyPolicy", "kms:ScheduleKeyDeletion",
-        "kms:Disable*", "kms:Update*"
+        "kms:Decrypt",
+        "kms:Encrypt",
+        "kms:GenerateDataKey*",
+        "kms:ReEncrypt*",
+        "kms:CreateGrant",
+        "kms:PutKeyPolicy",
+        "kms:ScheduleKeyDeletion",
+        "kms:Disable*",
+        "kms:Update*"
       ],
       "Resource": "*",
-      "Condition": { "StringNotEquals": { "aws:ResourceTag/Project": "nulldevice" } }
+      "Condition": {
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
     },
     {
       "Sid": "NamedResourcesOnlyNulldevice",
       "Effect": "Deny",
       "Action": [
-        "secretsmanager:*", "sns:*", "logs:Delete*", "logs:Put*",
-        "cloudtrail:Delete*", "cloudtrail:Update*", "cloudtrail:Put*", "cloudtrail:StopLogging",
+        "secretsmanager:*",
+        "sns:*",
+        "logs:Delete*",
+        "logs:Put*",
+        "cloudtrail:Delete*",
+        "cloudtrail:Update*",
+        "cloudtrail:Put*",
+        "cloudtrail:StopLogging",
         "budgets:ModifyBudget"
       ],
       "NotResource": [
@@ -115,6 +205,77 @@
         "arn:aws:cloudtrail:*:ACCOUNT_ID:trail/nulldevice-*",
         "arn:aws:budgets::ACCOUNT_ID:budget/nulldevice-*"
       ]
+    },
+    {
+      "Sid": "NoUsersKeysOrRoleChaining",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateUser",
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:CreateLoginProfile",
+        "iam:UpdateLoginProfile",
+        "sts:AssumeRole",
+        "sts:AssumeRoleWithSAML",
+        "sts:AssumeRoleWithWebIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoEc2OwnershipChange",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateTags",
+        "ec2:DeleteTags"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ForAnyValue:StringEqualsIgnoreCase": {
+          "aws:TagKeys": [
+            "Project",
+            "Owner"
+          ]
+        },
+        "Null": {
+          "ec2:CreateAction": "true"
+        }
+      }
+    },
+    {
+      "Sid": "NoEmptyEc2DeleteTags",
+      "Effect": "Deny",
+      "Action": "ec2:DeleteTags",
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "aws:TagKeys": "true"
+        }
+      }
+    },
+    {
+      "Sid": "Ec2CreationOwnership",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateTags"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "ec2:CreateAction": "false"
+        },
+        "StringNotEquals": {
+          "aws:RequestTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "NamedCloudWatchAlarms",
+      "Effect": "Deny",
+      "Action": [
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DeleteAlarms"
+      ],
+      "NotResource": "arn:aws:cloudwatch:*:ACCOUNT_ID:alarm:nulldevice-*"
     }
   ]
 }
