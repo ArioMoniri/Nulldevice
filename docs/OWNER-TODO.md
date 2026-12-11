@@ -20,37 +20,30 @@ exceeded your alert threshold". AWS evaluates budgets a few times a day, so
 an alarm can lag real spend by 8 to 12 hours. No alarm could be shown
 firing during setup for these two reasons.
 
-### 2. Three account-wide decisions
-Each affects or bills your other projects, so nothing was done.
+### 2. Add services to the boundary when later phases need them
+The agent asks, naming the action and why; you add them as a new version of
+the boundary policy. Known already: activating cost allocation tags (step
+1), and security group rules need a test before the first instance.
 
-**CloudTrail.** Your account already has a multi-region trail. Proposed:
-do not add a second one (it would record the same events again and bill
-for the copies). Say so if you want a separate `nulldevice-*` trail anyway.
+### 3. Rotate the `nulldevice-agent` key now and then
+You chose to keep one plain access key. Every few months: IAM, Users,
+`nulldevice-agent`, Security credentials, create a new key, put it in the
+claude.ai cloud environment, then delete the old key.
 
-**GuardDuty.** Proposed: turn it on in the three Nulldevice regions.
-- Why: threat detection on the account's API activity and network logs.
-- Command (you, as administrator; the role has no GuardDuty access), once
-  per region for us-east-2, us-west-2 and us-east-1:
-  `aws guardduty create-detector --enable --region <region>`
-- Cost: 30-day free trial per region, then billed on the volume of
-  **all** activity in the account in that region, not just Nulldevice.
-  The console shows a cost estimate during the trial.
-- Undo: `aws guardduty delete-detector --detector-id <id> --region <region>`
+## Done
+- Decided 2026-12-11: no GuardDuty, no S3 account-level public access
+  block, no second CloudTrail trail, one agent key stays (see
+  `DECISIONS.md`). Mac host quota requests approved for submission.
+- Policy `nulldevice-boundary`, user `nulldevice-agent`, role
+  `nulldevice-bootstrap` (you, 2026-12-11).
+- State bucket, four budgets, the dev network and the role
+  `nulldevice-github-ci` (agent, 2026-12-11; `scripts/verify-phase0.sh`).
 
-**S3 account-level public access block.** Proposed: turn it on only if no
-other project of yours serves files from a public bucket.
-- Why: no bucket in the account can be made public by mistake.
-- Command (you, as administrator):
-  `aws s3control put-public-access-block --account-id <your account> --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true`
-- Cost: none. Risk: breaks any existing public bucket or website.
-- Undo: `aws s3control delete-public-access-block --account-id <your account>`
-- Either way, the Nulldevice state bucket blocks public access by itself.
+## Optional, later
+Not needed now. These replace the long-lived key with short-lived access
+if you ever want that.
 
-### 3. Mac Dedicated Host quota requests
-Drafted in `docs/mac-host-quota-requests.md`, not submitted. Say yes (and
-the numbers you want) and the agent submits them; they cost nothing.
-
-### 4. Your own MFA-protected way into Nulldevice
+### Your own MFA-protected way into Nulldevice
 So that you, too, work through a bounded, short-lived role instead of your
 administrator login. Run as administrator (CloudShell works). Replace
 `<account>` and `<your-user>`; nothing here goes into this repository.
@@ -97,9 +90,9 @@ administrator login. Run as administrator (CloudShell works). Replace
 If you use IAM Identity Center instead, a permission set with the same
 boundary does the same job; tell the agent and it will write those steps.
 
-### 5. Retire the `nulldevice-agent` key
+### Retire the `nulldevice-agent` key
 The key is the last long-lived credential. Retire it when both are true:
-- step 4 works for you;
+- the MFA role above works for you;
 - the `ci` workflow has run green on the main branch (after the pull
   request is merged), which shows GitHub Actions needs no stored key.
 
@@ -111,20 +104,8 @@ Then:
 3. Optional: delete the user `nulldevice-agent` and its inline policy.
 
 After that an agent session has no AWS access of its own. For further
-cloud work either run the agent's commands yourself through the role from
-step 4, or create a new key for a single session and delete it afterwards.
+cloud work either run the agent's commands yourself through the MFA role, or create a new key for a single session and delete it afterwards.
 The agent will not delete the key.
-
-### 6. Add services to the boundary when later phases need them
-The agent asks, naming the action and why; you add them as a new version of
-the boundary policy. Known already: activating cost allocation tags (step
-1), and security group rules need a test before the first instance.
-
-## Done
-- Policy `nulldevice-boundary`, user `nulldevice-agent`, role
-  `nulldevice-bootstrap` (you, 2026-12-11).
-- State bucket, four budgets, the dev network and the role
-  `nulldevice-github-ci` (agent, 2026-12-11; `scripts/verify-phase0.sh`).
 
 ## Polar (needed before live payments)
 - [ ] Identity verification

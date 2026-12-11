@@ -1,6 +1,8 @@
 # Mac Dedicated Host quotas: current values and drafted requests
 
-Status: **drafted, not submitted.** Submitting needs the owner's yes.
+Status: **approved by the owner on 2026-12-11, not yet submitted.** The
+agent's session blocked the submission; it goes in as soon as the owner
+allows that command, or the owner can run the commands below.
 
 ## Current quotas (read 2026-12-11, Service Quotas, service `ec2`)
 

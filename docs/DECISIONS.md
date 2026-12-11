@@ -2,6 +2,28 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-11: One access key for the agent stays, for now
+The owner wants one plain access key, as in their other projects, instead
+of an MFA role and key retirement. So the single key of user
+`nulldevice-agent` stays in use. It can only assume `nulldevice-bootstrap`,
+which gives 1-hour sessions fenced by `nulldevice-boundary`. Nothing in IAM
+was changed for this. Trade-off: a long-lived key can leak and keeps
+working until someone deletes it; the boundary limits what it reaches, not
+whether it works. Rotate it periodically (create a new key, swap it in the
+cloud environment, delete the old one). The MFA role and key retirement
+remain documented as optional in `OWNER-TODO.md`. GitHub Actions still uses
+no stored key.
+
+## 2026-12-11: GuardDuty declined
+The owner said no. It would bill on all activity in the shared account,
+not just Nulldevice. Cost: no managed threat detection; revisit if
+Nulldevice moves to its own account.
+
+## 2026-12-11: S3 account-level public access block declined
+The owner keeps public buckets in other projects, and the account-level
+block would break them. Every Nulldevice bucket carries its own
+bucket-level block instead (the state bucket does; later buckets must).
+
 ## 2026-12-11: Dependency cooldown of 14 days
 CI rejects a pinned GitHub Action, OpenTofu provider or tool released less
 than 14 days ago (`scripts/check-cooldown.sh`, value in `ci/tools.env`). A
@@ -63,10 +85,11 @@ from AWS, account ID replaced by a placeholder). Differences that matter:
   `nulldevice-*`;
 - cost allocation tags can be listed but not activated.
 
-## 2026-12-11: No second CloudTrail trail for now
+## 2026-12-11: No second CloudTrail trail
 The account already has a multi-region trail. A second trail would record
-the same management events again and be billed for the copies. Proposed:
-rely on the existing trail. The owner decides (see `OWNER-TODO.md`).
+the same management events again and be billed for the copies. Nulldevice
+relies on the existing trail. The owner was shown this proposal and did not
+ask for a separate trail.
 
 ## 2026-12-11: Nothing of the operator's goes in the public repository
 No AWS account IDs, email addresses, keys, hostnames or billing identifiers.
@@ -114,6 +137,5 @@ Phase 2 and is tested only against Polar's sandbox.
 - No spending ceiling; budget alarms at 100, 500, 1,000 and 2,500 USD a month.
 
 ## Open
-- GuardDuty and the S3 account-level public access block: owner's decision.
-- Whether to keep relying on the account's existing CloudTrail trail.
-- Mac Dedicated Host quota numbers (`docs/mac-host-quota-requests.md`).
+- Mac Dedicated Host quota requests: the owner approved submitting them;
+  see `docs/mac-host-quota-requests.md` for their state.
