@@ -373,3 +373,67 @@ func TestDisablingAnAccountStopsItsDevices(t *testing.T) {
 		t.Errorf("a disabled account can still call the API: %d", resp.StatusCode)
 	}
 }
+
+func TestHugeTTLIsRefused(t *testing.T) {
+	ts, d, _ := newTest(t, nil)
+	if resp, _ := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake","ttl_seconds":18446744074}`)); resp.StatusCode != 400 || d.Alive() != 0 {
+		t.Errorf("a ttl that overflows: got %d, devices %d", resp.StatusCode, d.Alive())
+	}
+}
+
+func TestTokenNeedsTheBearerPrefix(t *testing.T) {
+	ts, _, _ := newTest(t, nil)
+	req, _ := http.NewRequest("GET", ts.URL+"/v1/devices", nil)
+	req.Header.Set("Authorization", token)
+	resp, _ := http.DefaultClient.Do(req)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a bare token was accepted: %d", resp.StatusCode)
+	}
+}
+
+func TestBadImageIsTheCallersMistakeAndCostsNothing(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, alice := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":1000,"ref":"o"}`, nil)
+	if resp, _ := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","image":"forbidden"}`)); resp.StatusCode != 400 {
+		t.Errorf("forbidden image: got %d, want 400", resp.StatusCode)
+	}
+	if n := len(s.cfg.Store.Entries(id)); n != 1 {
+		t.Errorf("a refused request wrote to the ledger: %d entries", n)
+	}
+}
+
+func TestOversizedDownloadIsRefused(t *testing.T) {
+	ts, d, _ := newTest(t, func(c *Config) { c.MaxFile = 4 })
+	dev := create(t, ts, `{"platform":"fake"}`)
+	d.Plant("/endless", []byte("12345"))
+	if resp, _ := do(t, ts, "GET", "/v1/devices/"+dev.ID+"/files?path=/endless", token, nil); resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized download: got %d, want 413", resp.StatusCode)
+	}
+}
+
+func TestNothingStartsDuringShutdown(t *testing.T) {
+	ts, d, s := newTest(t, nil)
+	s.DestroyAll()
+	if resp, _ := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`)); resp.StatusCode != http.StatusServiceUnavailable || d.Alive() != 0 {
+		t.Errorf("create during shutdown: got %d, devices %d", resp.StatusCode, d.Alive())
+	}
+}
+
+func TestRestartRefundsDevicesThatDiedWithTheServer(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, _ := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":2000,"ref":"o"}`, nil)
+	st := s.cfg.Store
+	// What a crashed server leaves behind: charges with no device.
+	st.Post(accounts.Entry{Account: id, Kind: "usage", Amount: -1000, Ref: "dev_crashed", Minutes: 10, Price: 100})
+	st.Post(accounts.Entry{Account: id, Kind: "usage", Amount: -500, Ref: "dev_ran_out", Minutes: 5, Price: 100})
+	s.Reconcile(time.Now().Add(3*time.Minute - time.Second)) // restart just under three minutes later
+	if b := st.Balance(id); b != 500+700+200 {
+		t.Errorf("balance after reconcile: %d, want 1400 (7 and 2 unused minutes back)", b)
+	}
+	s.Reconcile(time.Now().Add(30 * time.Minute)) // a second restart changes nothing
+	if b := st.Balance(id); b != 1400 {
+		t.Errorf("reconcile is not repeat-safe: %d", b)
+	}
+}

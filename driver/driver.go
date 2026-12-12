@@ -67,6 +67,12 @@ type Driver interface {
 	Destroy(ctx context.Context, handle string) error
 }
 
+// SpecChecker is implemented by drivers that can tell a bad request from
+// a failure before anything is started or charged.
+type SpecChecker interface {
+	Check(spec Spec) error
+}
+
 // Sweeper is implemented by drivers that can find and remove devices a
 // previous control plane left behind.
 type Sweeper interface {

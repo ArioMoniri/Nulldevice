@@ -72,6 +72,12 @@ func (d *Driver) resolveImage(img string) (string, error) {
 	return img, nil
 }
 
+// Check refuses an image the server does not allow.
+func (d *Driver) Check(spec driver.Spec) error {
+	_, err := d.resolveImage(spec.Image)
+	return err
+}
+
 func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	img, err := d.resolveImage(spec.Image)
 	if err != nil {

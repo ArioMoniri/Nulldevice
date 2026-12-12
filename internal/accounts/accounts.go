@@ -5,7 +5,7 @@
 package accounts
 
 import (
-	"bufio"
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,22 +31,29 @@ var (
 // unit is worth is the operator's choice (the hosted service uses
 // thousandths of a US cent).
 type Account struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	TokenHash  string    `json:"token_hash"`
-	MaxDevices int       `json:"max_devices"`
-	Disabled   bool      `json:"disabled,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	TokenHash  string `json:"token_hash"`
+	MaxDevices int    `json:"max_devices"`
+	Disabled   bool   `json:"disabled,omitempty"`
+	// Managed marks the one account whose token comes from the server's
+	// environment. Only such an account is ever changed by Ensure.
+	Managed   bool      `json:"managed,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Entry is one line of the ledger. Positive amounts add credit. Kind and
 // Ref together identify an event, so recording it twice is refused.
 type Entry struct {
-	Account string    `json:"account"`
-	Kind    string    `json:"kind"`
-	Amount  int64     `json:"amount"`
-	Ref     string    `json:"ref"`
-	Note    string    `json:"note,omitempty"`
+	Account string `json:"account"`
+	Kind    string `json:"kind"`
+	Amount  int64  `json:"amount"`
+	Ref     string `json:"ref"`
+	Note    string `json:"note,omitempty"`
+	// For usage entries: what was paid for, so that a restart can work
+	// out what to give back for devices that died with the server.
+	Minutes int64     `json:"minutes,omitempty"`
+	Price   int64     `json:"price,omitempty"`
 	At      time.Time `json:"at"`
 }
 
@@ -58,6 +66,7 @@ type Store struct {
 	seen     map[string]bool // account|kind|ref
 	ledger   *os.File
 	audit    *os.File
+	lock     *os.File
 }
 
 // Open loads (or starts) a store in dir.
@@ -77,20 +86,40 @@ func Open(dir string) (*Store, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
+	// One server per data directory: two would each keep their own idea
+	// of the balances.
+	var err error
+	if s.lock, err = os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	}
+	if err := lockFile(s.lock); err != nil {
+		s.lock.Close()
+		return nil, fmt.Errorf("the data directory %s is in use by another server: %w", dir, err)
+	}
 	lp := filepath.Join(dir, "ledger.jsonl")
-	if f, err := os.Open(lp); err == nil {
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-		for sc.Scan() {
+	if raw, err := os.ReadFile(lp); err == nil {
+		// A crash can leave half a line at the end. Cut it off, so the
+		// next entry does not get glued to it. Damage anywhere else is
+		// not something to guess about.
+		if cut := bytes.LastIndexByte(raw, '\n') + 1; cut != len(raw) {
+			if err := os.Truncate(lp, int64(cut)); err != nil {
+				return nil, err
+			}
+			raw = raw[:cut]
+		}
+		for n, line := range bytes.Split(raw, []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
 			var e Entry
-			if json.Unmarshal(sc.Bytes(), &e) != nil {
-				continue // a torn last line after a crash
+			if err := json.Unmarshal(line, &e); err != nil {
+				return nil, fmt.Errorf("ledger.jsonl line %d is damaged; refusing to start with a wrong balance", n+1)
 			}
 			s.apply(e)
 		}
-		f.Close()
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
-	var err error
 	if s.ledger, err = os.OpenFile(lp, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
 		return nil, err
 	}
@@ -98,6 +127,15 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Close releases the files and the lock on the directory.
+func (s *Store) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ledger.Close()
+	s.audit.Close()
+	s.lock.Close()
 }
 
 func (s *Store) apply(e Entry) {
@@ -126,11 +164,30 @@ func (s *Store) save() error {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
 	b, _ := json.MarshalIndent(list, "", "  ")
+	// Write, flush to disk, then swap in: a power cut leaves either the
+	// old file or the new one, never an empty one.
 	tmp := filepath.Join(s.dir, "accounts.json.tmp")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(s.dir, "accounts.json"))
+	if _, err := f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(s.dir, "accounts.json")); err != nil {
+		return err
+	}
+	if d, err := os.Open(s.dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 // Create adds an account and returns its token. The token is shown once;
@@ -154,22 +211,40 @@ func (s *Store) Create(name string, maxDevices int) (Account, string, error) {
 	return *a, token, nil
 }
 
-// Ensure makes sure an account with this fixed token exists. It is how a
-// single-user installation gets its one account from an environment
-// variable.
+// Ensure makes sure the account whose token comes from the server's
+// environment exists and has that token. It only ever touches an account
+// it created itself; a customer's account with the same name is left
+// alone.
 func (s *Store) Ensure(name, token string, maxDevices int) (Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := hash(token)
 	for _, a := range s.accounts {
-		if a.Name == name {
-			a.TokenHash, a.MaxDevices, a.Disabled = h, maxDevices, false
+		if a.Managed {
+			a.Name, a.TokenHash, a.MaxDevices, a.Disabled = name, h, maxDevices, false
 			return *a, s.save()
 		}
 	}
-	a := &Account{ID: random("acct_", 8), Name: name, TokenHash: h, MaxDevices: maxDevices, CreatedAt: time.Now().UTC()}
+	a := &Account{ID: random("acct_", 8), Name: name, TokenHash: h, MaxDevices: maxDevices, Managed: true, CreatedAt: time.Now().UTC()}
 	s.accounts[a.ID] = a
 	return *a, s.save()
+}
+
+// DisableManaged turns off the environment's account. The server calls it
+// when the token variable is no longer set, so an old token stops working.
+func (s *Store) DisableManaged() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for _, a := range s.accounts {
+		if a.Managed && !a.Disabled {
+			a.Disabled, changed = true, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.save()
 }
 
 // Authenticate finds the enabled account a token belongs to.
@@ -252,8 +327,12 @@ func (s *Store) Post(e Entry) error {
 	if s.seen[e.Account+"|"+e.Kind+"|"+e.Ref] {
 		return ErrDuplicate
 	}
-	if e.Amount < 0 && s.balance[e.Account]+e.Amount < 0 {
+	bal := s.balance[e.Account]
+	if e.Amount < 0 && bal+e.Amount < 0 {
 		return ErrInsufficient
+	}
+	if e.Amount > 0 && bal > math.MaxInt64-e.Amount {
+		return errors.New("the balance would be larger than can be recorded")
 	}
 	e.At = time.Now().UTC()
 	b, _ := json.Marshal(e)
@@ -282,8 +361,28 @@ func (s *Store) Entries(id string) []Entry {
 // Audit appends one line saying who did what to which device. Values are
 // JSON-encoded, so nothing a caller sends can forge a line.
 func (s *Store) Audit(account, action, device, result string) {
+	if len(result) > 256 { // callers pass text chosen by customers
+		result = result[:256]
+	}
 	b, _ := json.Marshal(map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.audit.Write(append(b, '\n'))
+}
+
+// Unsettled returns the usage entries that have no refund yet: devices
+// that may have died with the server without getting their unused minutes
+// back.
+func (s *Store) Unsettled() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Entry
+	for acct, list := range s.entries {
+		for _, e := range list {
+			if e.Kind == "usage" && !s.seen[acct+"|refund|"+e.Ref] {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
 }

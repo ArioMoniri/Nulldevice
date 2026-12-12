@@ -9,8 +9,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -180,16 +182,24 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 		if err := need(3, "pull <id> <path> <local>"); err != nil {
 			return 2, err
 		}
-		var w io.Writer = os.Stdout
-		if args[2] != "-" {
-			f, err := os.Create(args[2])
-			if err != nil {
-				return 1, err
-			}
-			defer f.Close()
-			w = f
+		if args[2] == "-" {
+			return 0, c.ReadFile(ctx, args[0], args[1], os.Stdout)
 		}
-		return 0, c.ReadFile(ctx, args[0], args[1], w)
+		// Download next to the target and move into place, so a failed
+		// download never replaces a good file with an empty one.
+		f, err := os.CreateTemp(filepath.Dir(args[2]), ".nulldevice-pull-*")
+		if err != nil {
+			return 1, err
+		}
+		err = c.ReadFile(ctx, args[0], args[1], f)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(f.Name())
+			return 1, err
+		}
+		return 0, os.Rename(f.Name(), args[2])
 	case "destroy":
 		if err := need(1, "destroy <id>"); err != nil {
 			return 2, err
@@ -198,6 +208,7 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 	case "balance":
 		return 0, c.Raw(ctx, "GET", "/v1/account", nil, os.Stdout)
 	case "mcp":
+		go func() { <-ctx.Done(); os.Stdin.Close() }() // stop reading on a signal
 		return 0, mcp.Serve(ctx, c, os.Stdin, os.Stdout)
 	}
 	return 2, fmt.Errorf("unknown command %q; try: nulldevice help", cmd)
@@ -234,11 +245,17 @@ func serve(ctx context.Context) error {
 	adminToken := os.Getenv("NULLDEVICE_ADMIN_TOKEN")
 	// The simple way to run it for yourself: one token, one account.
 	if t := os.Getenv("NULLDEVICE_TOKEN"); t != "" {
+		if t == adminToken {
+			return errors.New("NULLDEVICE_TOKEN and NULLDEVICE_ADMIN_TOKEN must be different")
+		}
 		if _, err := store.Ensure("default", t, maxDev); err != nil {
 			return err
 		}
 	} else if adminToken == "" {
 		return errors.New("set NULLDEVICE_TOKEN (one user) or NULLDEVICE_ADMIN_TOKEN (to create accounts)")
+	} else if err := store.DisableManaged(); err != nil {
+		// The variable was removed: its old token must stop working.
+		return err
 	}
 	prices := map[string]int64{}
 	if v := os.Getenv("NULLDEVICE_PRICE_LINUX"); v != "" {
@@ -264,6 +281,7 @@ func serve(ctx context.Context) error {
 	addr := env("NULLDEVICE_LISTEN", "127.0.0.1:8080")
 	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.Sweep(ctx)
+	s.Reconcile(time.Now())
 	go s.Run(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
@@ -307,9 +325,9 @@ func adminCmd(ctx context.Context, args []string) (int, error) {
 		if err != nil {
 			return 2, errors.New("amount must be a whole number of credit units")
 		}
-		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+args[1]+"/credit", map[string]any{"amount": amount, "ref": args[3]}, os.Stdout)
+		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+url.PathEscape(args[1])+"/credit", map[string]any{"amount": amount, "ref": args[3]}, os.Stdout)
 	case (args[0] == "disable" || args[0] == "enable" || args[0] == "rotate-token") && len(args) == 2:
-		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+args[1]+"/"+args[0], map[string]any{}, os.Stdout)
+		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+url.PathEscape(args[1])+"/"+args[0], map[string]any{}, os.Stdout)
 	}
 	return 2, errors.New("usage: nulldevice admin <accounts|account-create|credit|disable|enable|rotate-token> ...")
 }

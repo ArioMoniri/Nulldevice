@@ -97,6 +97,23 @@ func (d *Driver) Destroy(_ context.Context, h string) error {
 	return nil
 }
 
+// Check refuses the image "forbidden", like a driver with an allow list.
+func (d *Driver) Check(spec driver.Spec) error {
+	if spec.Image == "forbidden" {
+		return fmt.Errorf("image %q is not allowed", spec.Image)
+	}
+	return nil
+}
+
+// Plant puts a file on every device, as a program inside it could.
+func (d *Driver) Plant(path string, data []byte) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, fs := range d.devices {
+		fs[path] = data
+	}
+}
+
 // Alive reports how many devices exist.
 func (d *Driver) Alive() int {
 	d.mu.Lock()

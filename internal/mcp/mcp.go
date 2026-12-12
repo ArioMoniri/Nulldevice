@@ -184,7 +184,7 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 	if len(p) > l.left {
 		l.w.Write(p[:l.left])
 		l.left = 0
-		return 0, io.ErrShortWrite
+		return len(p), nil // the caller checks the size afterwards
 	}
 	l.left -= len(p)
 	return l.w.Write(p)

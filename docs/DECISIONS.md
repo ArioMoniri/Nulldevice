@@ -2,6 +2,15 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Second review round on accounts and billing
+A code review of the accounts work found and reproduced: refunds lost on a
+crash, a half-written ledger line swallowing the next entry, devices
+handed to an account disabled a moment earlier or started during shutdown,
+balance overflow, and a customer account named "default" taken over by the
+environment token. All fixed with tests. The ledger now refuses to load if
+a line in the middle is damaged, rather than guess a balance, and only one
+server may use a data directory at a time.
+
 ## 2026-12-12: One machine serves one customer at a time, on every platform
 The owner's rule: two customers are never on the same Linux, Windows,
 Android or Mac machine at the same time. A hosted device is its own
@@ -38,8 +47,9 @@ payments. With a price, the whole lifetime is paid when a device starts
 and unused whole minutes come back when it ends, so a balance cannot go
 below zero. The ledger only ever grows, and the same event recorded twice
 counts once, which is what the payments webhook needs later. If the
-control plane crashes, running devices are not refunded; that favours the
-operator and is accepted for now. Accounts, ledger and audit log are files
+control plane crashes, devices that died with it are refunded at the next
+start for the minutes after the restart; the time the server was down is
+charged, because it cannot know when they really stopped. Accounts, ledger and audit log are files
 in one directory: no database to run. The audit log records the program
 name of each command, not its arguments, because arguments carry secrets.
 

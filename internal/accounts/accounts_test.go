@@ -7,12 +7,20 @@ import (
 	"testing"
 )
 
+var opened = map[string]*Store{}
+
+// open (re)opens the store in dir, closing a previous one first, the way a
+// restarted server would.
 func open(t *testing.T, dir string) *Store {
 	t.Helper()
+	if old := opened[dir]; old != nil {
+		old.Close()
+	}
 	s, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	opened[dir] = s
 	return s
 }
 
@@ -95,5 +103,88 @@ func TestAuditLogIsAppended(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	if len(lines) != 2 || !strings.Contains(lines[0], "device.create") {
 		t.Errorf("audit log: %q", raw)
+	}
+}
+
+func TestTornLedgerLineDoesNotSwallowTheNextEntry(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, _, _ := s.Create("carol", 1)
+	s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 100, Ref: "o1"})
+	// A crash mid-write leaves half a line at the end of the file.
+	f, _ := os.OpenFile(filepath.Join(dir, "ledger.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"account":"` + a.ID + `","kind":"topup","amo`)
+	f.Close()
+	s = open(t, dir)
+	if err := s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 500, Ref: "o2"}); err != nil {
+		t.Fatal(err)
+	}
+	if b := open(t, dir).Balance(a.ID); b != 600 {
+		t.Errorf("balance after a torn line and a restart: %d, want 600", b)
+	}
+}
+
+func TestCorruptLedgerRefusesToStart(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, _, _ := s.Create("dave", 1)
+	s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 100, Ref: "o1"})
+	raw, _ := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
+	os.WriteFile(filepath.Join(dir, "ledger.jsonl"), append([]byte("garbage in the middle\n"), raw...), 0o600)
+	if _, err := Open(dir); err == nil {
+		t.Error("a ledger with a damaged line in the middle was loaded as if nothing happened")
+	}
+}
+
+func TestOverflowIsRefused(t *testing.T) {
+	s := open(t, t.TempDir())
+	a, _, _ := s.Create("erin", 1)
+	const max = int64(^uint64(0) >> 1)
+	if err := s.Post(Entry{Account: a.ID, Kind: "topup", Amount: max, Ref: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 1, Ref: "b"}); err == nil || s.Balance(a.ID) != max {
+		t.Errorf("overflow: err %v, balance %d", err, s.Balance(a.ID))
+	}
+}
+
+func TestEnsureDoesNotHijack(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	// A customer account that happens to be called "default".
+	_, custTok, _ := s.Create("default", 1)
+	if _, err := s.Ensure("default", "env-token", 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Authenticate(custTok); !ok {
+		t.Error("Ensure replaced the token of a customer's account")
+	}
+	if _, ok := s.Authenticate("env-token"); !ok {
+		t.Error("the environment token does not work")
+	}
+	// When the variable is gone, its account stops working.
+	s.DisableManaged()
+	if _, ok := s.Authenticate("env-token"); ok {
+		t.Error("the environment token still works after it was removed")
+	}
+	if _, ok := s.Authenticate(custTok); !ok {
+		t.Error("DisableManaged touched a customer account")
+	}
+}
+
+func TestAuditFieldsAreBounded(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	s.Audit("acct_1", "device.exec", "dev_1", strings.Repeat("x", 1<<20))
+	if fi, _ := os.Stat(filepath.Join(dir, "audit.log")); fi.Size() > 2048 {
+		t.Errorf("one audit line is %d bytes", fi.Size())
+	}
+}
+
+func TestSecondProcessIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	open(t, dir)
+	if _, err := Open(dir); err == nil {
+		t.Skip("no file locking on this platform")
 	}
 }

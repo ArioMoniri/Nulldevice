@@ -52,6 +52,7 @@ type device struct {
 	owner   string
 	price   int64         // per minute, fixed when the device was created
 	minutes int64         // minutes paid up front
+	started time.Time     // keeps the monotonic clock, unlike CreatedAt
 	execs   chan struct{} // limits commands running at once on this device
 }
 
@@ -69,9 +70,11 @@ type Server struct {
 	drivers   map[string]driver.Driver
 	mu        sync.Mutex
 	devices   map[string]*device
-	pending   int            // creations in flight, counted against MaxDevices
-	pendingBy map[string]int // the same, per account
-	doomed    []*device      // destroy failed; retried on every reap
+	pending   int              // creations in flight, counted against MaxDevices
+	pendingBy map[string]int   // the same, per account
+	doomed    []*device        // destroy failed; retried on every reap
+	owed      []accounts.Entry // refunds that could not be written; retried on every reap
+	closed    bool             // shutting down: nothing new starts
 }
 
 func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
@@ -80,6 +83,11 @@ func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
 	}
 	if len(drivers) == 0 {
 		return nil, errors.New("at least one driver is required")
+	}
+	for p, price := range cfg.Prices {
+		if price < 0 || price > 1e12 {
+			return nil, fmt.Errorf("price for %s must be between 0 and 1e12", p)
+		}
 	}
 	s := &Server{cfg: cfg, drivers: map[string]driver.Driver{}, devices: map[string]*device{}, pendingBy: map[string]int{}}
 	for _, d := range drivers {
@@ -116,7 +124,10 @@ func caller(r *http.Request) accounts.Account {
 }
 
 func bearer(r *http.Request) string {
-	t, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return ""
+	}
 	return t
 }
 
@@ -185,18 +196,31 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Sprintf("unknown platform %q; available: %s", req.Platform, strings.Join(s.platforms(), ", ")))
 		return
 	}
+	// Checked as a plain number first: multiplying a huge value would wrap.
+	if req.TTLSeconds < 0 || req.TTLSeconds > int(s.cfg.MaxTTL.Seconds()) {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("ttl_seconds must be between 1 and %d", int(s.cfg.MaxTTL.Seconds())))
+		return
+	}
 	ttl := s.cfg.DefaultTTL
 	if req.TTLSeconds != 0 {
 		ttl = time.Duration(req.TTLSeconds) * time.Second
 	}
-	if ttl <= 0 || ttl > s.cfg.MaxTTL {
-		fail(w, http.StatusBadRequest, fmt.Sprintf("ttl_seconds must be between 1 and %d", int(s.cfg.MaxTTL.Seconds())))
-		return
+	// A request the driver would refuse is the caller's mistake: say so
+	// before anything is charged.
+	if c, ok := drv.(driver.SpecChecker); ok {
+		if err := c.Check(driver.Spec{Image: req.Image}); err != nil {
+			fail(w, http.StatusBadRequest, "that image is not allowed on this server")
+			return
+		}
 	}
 
 	acct := caller(r)
 	s.mu.Lock()
 	switch {
+	case s.closed:
+		s.mu.Unlock()
+		fail(w, http.StatusServiceUnavailable, "the service is shutting down")
+		return
 	case len(s.devices)+s.pending >= s.cfg.MaxDevices:
 		s.mu.Unlock()
 		fail(w, http.StatusTooManyRequests, "the service is at capacity; try again shortly")
@@ -222,7 +246,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	price := s.cfg.Prices[req.Platform]
 	minutes := int64((ttl + time.Minute - 1) / time.Minute)
 	if price > 0 {
-		err := s.cfg.Store.Post(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform})
+		err := s.cfg.Store.Post(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform, Minutes: minutes, Price: price})
 		if err != nil {
 			release()
 			if errors.Is(err, accounts.ErrInsufficient) {
@@ -248,14 +272,28 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	d := &device{handle: handle, drv: drv, owner: acct.ID, price: price, minutes: minutes, execs: make(chan struct{}, 4), Device: Device{
+	d := &device{handle: handle, drv: drv, owner: acct.ID, price: price, minutes: minutes, started: time.Now(), execs: make(chan struct{}, 4), Device: Device{
 		ID: id, Platform: req.Platform, Image: req.Image, CreatedAt: now, ExpiresAt: now.Add(ttl),
 	}}
+	// While the device was starting, the server may have begun to shut
+	// down or the account may have been disabled. Then it must not live.
+	current, exists := s.cfg.Store.Get(acct.ID)
 	s.mu.Lock()
 	s.pending--
 	s.pendingBy[acct.ID]--
-	s.devices[d.ID] = d
+	stale := s.closed || !exists || current.Disabled
+	if !stale {
+		s.devices[d.ID] = d
+	}
 	s.mu.Unlock()
+	if stale {
+		if price > 0 {
+			s.refund(acct.ID, id, price*minutes, "device not handed over")
+		}
+		s.remove(d)
+		fail(w, http.StatusServiceUnavailable, "the device could not be handed over")
+		return
+	}
 	s.cfg.Store.Audit(acct.ID, "device.create", id, req.Platform)
 	writeJSON(w, http.StatusCreated, d.Device)
 }
@@ -307,10 +345,15 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	// Only the program name is logged: arguments often carry secrets.
 	s.cfg.Store.Audit(d.owner, "device.exec", d.ID, req.Command[0])
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
+	if req.TimeoutSeconds < 0 || req.TimeoutSeconds > int(s.cfg.MaxTTL.Seconds()) {
+		timeout = 0
+	}
 	if left := time.Until(d.ExpiresAt); timeout <= 0 || timeout > left {
 		timeout = left // a command never outlives its device
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	// The driver enforces the limit and reports it; our own deadline is a
+	// little later, so it only fires if the driver hangs.
+	ctx, cancel := context.WithTimeout(r.Context(), timeout+5*time.Second)
 	defer cancel()
 	res, err := d.drv.Exec(ctx, d.handle, driver.ExecRequest{
 		Command: req.Command, Stdin: []byte(req.Stdin), Timeout: timeout, MaxOutput: s.cfg.MaxOutput,
@@ -334,6 +377,10 @@ func (s *Server) handlePutFile(w http.ResponseWriter, r *http.Request, d *device
 		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file is larger than %d bytes", s.cfg.MaxFile))
 		return
 	}
+	if !d.busy(w) {
+		return
+	}
+	defer d.done()
 	s.cfg.Store.Audit(d.owner, "device.write_file", d.ID, p)
 	body := http.MaxBytesReader(w, r.Body, s.cfg.MaxFile)
 	if err := d.drv.WriteFile(r.Context(), d.handle, p, body); err != nil {
@@ -353,6 +400,10 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 	if !ok {
 		return
 	}
+	if !d.busy(w) {
+		return
+	}
+	defer d.done()
 	s.cfg.Store.Audit(d.owner, "device.read_file", d.ID, p)
 	// Read into a bounded buffer first: a device can make any path an
 	// endless file, and the caller must not be handed one.
@@ -369,6 +420,20 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 	w.WriteHeader(http.StatusOK)
 	w.Write(buf.data)
 }
+
+// busy takes one of the device's slots for a file transfer, so that many
+// large transfers cannot be run at once.
+func (d *device) busy(w http.ResponseWriter) bool {
+	select {
+	case d.execs <- struct{}{}:
+		return true
+	default:
+		fail(w, http.StatusTooManyRequests, "too many operations are running on this device; wait for one to finish")
+		return false
+	}
+}
+
+func (d *device) done() { <-d.execs }
 
 type boundedBuffer struct {
 	data []byte
@@ -515,12 +580,40 @@ func (s *Server) Reap(now time.Time) {
 	}
 	retry := s.doomed
 	s.doomed = nil
+	owed := s.owed
+	s.owed = nil
 	s.mu.Unlock()
 	for _, d := range expired {
 		s.destroy(d)
 	}
 	for _, d := range retry {
 		s.remove(d)
+	}
+	for _, e := range owed {
+		s.refund(e.Account, e.Ref, e.Amount, e.Note)
+	}
+}
+
+// Reconcile gives back unused minutes of devices that died with a
+// previous run of the server. Call it once at start, after Sweep, when no
+// device is alive. A device is charged up to now: the server cannot know
+// when it really stopped, and this errs on the side of the operator.
+func (s *Server) Reconcile(now time.Time) {
+	for _, e := range s.cfg.Store.Unsettled() {
+		s.mu.Lock()
+		_, alive := s.devices[e.Ref]
+		s.mu.Unlock()
+		if alive || e.Minutes == 0 {
+			continue
+		}
+		used := int64((now.Sub(e.At) + time.Minute - 1) / time.Minute)
+		if used < 1 {
+			used = 1
+		}
+		if unused := e.Minutes - used; unused > 0 {
+			s.refund(e.Account, e.Ref, unused*e.Price, "server restarted")
+			log.Printf("refunded %d unused minute(s) of %s after a restart", unused, e.Ref)
+		}
 	}
 }
 
@@ -542,6 +635,7 @@ func (s *Server) Run(ctx context.Context) {
 // running (and billing) after the control plane stops.
 func (s *Server) DestroyAll() {
 	s.mu.Lock()
+	s.closed = true
 	all := make([]*device, 0, len(s.devices))
 	for _, d := range s.devices {
 		all = append(all, d)
@@ -566,7 +660,7 @@ func (s *Server) destroy(d *device) {
 		return
 	}
 	if d.price > 0 {
-		used := int64((time.Since(d.CreatedAt) + time.Minute - 1) / time.Minute)
+		used := int64((time.Since(d.started) + time.Minute - 1) / time.Minute)
 		if used < 1 {
 			used = 1 // a started minute is charged
 		}
@@ -580,8 +674,12 @@ func (s *Server) destroy(d *device) {
 
 func (s *Server) refund(account, deviceID string, amount int64, note string) {
 	err := s.cfg.Store.Post(accounts.Entry{Account: account, Kind: "refund", Amount: amount, Ref: deviceID, Note: note})
-	if err != nil && !errors.Is(err, accounts.ErrDuplicate) {
-		log.Printf("refund for %s could not be recorded: %v", deviceID, err)
+	if err != nil && !errors.Is(err, accounts.ErrDuplicate) && !errors.Is(err, accounts.ErrNoAccount) {
+		// For example a full disk. The money is owed; keep trying.
+		log.Printf("refund for %s could not be recorded, will retry: %v", deviceID, err)
+		s.mu.Lock()
+		s.owed = append(s.owed, accounts.Entry{Account: account, Ref: deviceID, Amount: amount, Note: note})
+		s.mu.Unlock()
 	}
 }
 
@@ -644,7 +742,9 @@ func driverFail(w http.ResponseWriter, err error) {
 		fail(w, http.StatusNotFound, "not found on the device")
 		return
 	}
-	fail(w, http.StatusBadGateway, err.Error())
+	// Driver errors can describe the host; they go to the log only.
+	log.Printf("driver: %v", err)
+	fail(w, http.StatusBadGateway, "the device could not carry out the request")
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
