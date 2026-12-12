@@ -58,7 +58,8 @@ background mode for servers), `device_write_file`, `device_read_file`,
 `device_destroy`. Binary files go in and out as base64.
 
 **The HTTP API** is the same thing underneath, with
-`Authorization: Bearer <token>`:
+`Authorization: Bearer <token>`. `openapi.yaml` describes every call;
+`GET /v1/account/usage` shows what you were charged and given back.
 
 | Call | What |
 |---|---|

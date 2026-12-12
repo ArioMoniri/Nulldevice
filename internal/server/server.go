@@ -120,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.handleReady)
 	mux.HandleFunc("GET /v1/admin/metrics", s.admin(s.handleMetrics))
 	mux.HandleFunc("GET /v1/account", s.auth(s.handleAccount))
+	mux.HandleFunc("GET /v1/account/usage", s.auth(s.handleUsage))
 	mux.HandleFunc("POST /v1/devices", s.auth(s.handleCreate))
 	mux.HandleFunc("GET /v1/devices", s.auth(s.handleList))
 	mux.HandleFunc("GET /v1/devices/{id}", s.auth(s.withDevice(s.handleGet)))
@@ -737,6 +738,40 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": a.ID, "name": a.Name, "max_devices": a.MaxDevices,
 		"balance": s.cfg.Store.Balance(a.ID), "prices_per_minute": prices,
+	})
+}
+
+// handleUsage shows the caller what it was charged and given back, newest
+// first, so an agent or its owner can check a bill without asking us.
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+	a := caller(r)
+	limit := 100
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			fail(w, http.StatusBadRequest, "limit must be between 1 and 1000")
+			return
+		}
+		limit = n
+	}
+	all := s.cfg.Store.Entries(a.ID)
+	out := make([]map[string]any, 0, limit)
+	for i := len(all) - 1; i >= 0 && len(out) < limit; i-- {
+		e := all[i]
+		row := map[string]any{"at": e.At, "kind": e.Kind, "amount": e.Amount, "ref": e.Ref}
+		if e.Note != "" {
+			row["note"] = e.Note
+		}
+		if e.Minutes > 0 {
+			row["minutes"], row["price_per_minute"] = e.Minutes, e.Price
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"balance":        s.cfg.Store.Balance(a.ID),
+		"spent_last_24h": s.cfg.Store.SpentSince(a.ID, time.Now().Add(-24*time.Hour)),
+		"daily_limit":    s.cfg.MaxSpendPerDay,
+		"entries":        out,
 	})
 }
 

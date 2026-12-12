@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -724,5 +726,68 @@ func TestACancelledCreateIsNotBilled(t *testing.T) {
 	time.Sleep(600 * time.Millisecond)
 	if d.Alive() != 0 || s.cfg.Store.Balance(id) != 1000 {
 		t.Errorf("after a cancelled create: %d device(s) alive, balance %d (want 0 and 1000)", d.Alive(), s.cfg.Store.Balance(id))
+	}
+}
+
+func TestAccountUsage(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) {
+		c.Prices = map[string]int64{"fake": 100}
+		c.MaxSpendPerDay = 5000
+	})
+	id, tok := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":1000,"ref":"o"}`, nil)
+	_, body := do(t, ts, "POST", "/v1/devices", tok, []byte(`{"platform":"fake","ttl_seconds":180}`))
+	var dev Device
+	json.Unmarshal(body, &dev)
+	do(t, ts, "DELETE", "/v1/devices/"+dev.ID, tok, nil)
+	resp, body := do(t, ts, "GET", "/v1/account/usage?limit=2", tok, nil)
+	var u struct {
+		Balance      int64 `json:"balance"`
+		SpentLastDay int64 `json:"spent_last_24h"`
+		DailyLimit   int64 `json:"daily_limit"`
+		Entries      []struct {
+			Kind    string `json:"kind"`
+			Amount  int64  `json:"amount"`
+			Ref     string `json:"ref"`
+			Account string `json:"account"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(body, &u); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("usage: %d %s", resp.StatusCode, body)
+	}
+	// 3 minutes paid, 2 unused minutes back.
+	if u.Balance != 900 || u.SpentLastDay != 100 || u.DailyLimit != 5000 {
+		t.Errorf("totals: %+v", u)
+	}
+	if len(u.Entries) != 2 || u.Entries[0].Kind != "refund" || u.Entries[1].Kind != "usage" || u.Entries[0].Account != "" {
+		t.Errorf("entries (newest first, limited to 2, no account id): %+v", u.Entries)
+	}
+	if resp, _ := do(t, ts, "GET", "/v1/account/usage", token, nil); resp.StatusCode != 200 {
+		t.Errorf("another account's usage call: %d", resp.StatusCode)
+	}
+}
+
+// The written description of the API must name every route the server
+// has, so it cannot fall behind unnoticed.
+func TestOpenAPINamesEveryRoute(t *testing.T) {
+	spec, err := os.ReadFile("../../openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _ := os.ReadFile("server.go")
+	for _, m := range regexp.MustCompile(`mux\.HandleFunc\("([A-Z]+) ([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		method, path := strings.ToLower(m[1]), m[2]
+		at := strings.Index(string(spec), "\n  "+path+":\n")
+		if at < 0 {
+			t.Errorf("openapi.yaml lacks the path %s", path)
+			continue
+		}
+		rest := string(spec)[at+1:]
+		if next := regexp.MustCompile(`\n  /`).FindStringIndex(rest[1:]); next != nil {
+			rest = rest[:next[0]+1]
+		}
+		if !strings.Contains(rest, "\n    "+method+":") {
+			t.Errorf("openapi.yaml lacks %s %s", m[1], path)
+		}
 	}
 }
