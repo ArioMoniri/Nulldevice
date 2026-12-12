@@ -13,6 +13,8 @@ devices security group (no inbound, outbound limited to web, DNS and time).
 Afterwards no instance tagged Project=nulldevice was left running.
 
 Dry-run launches with the same image and subnet:
-  without tags:                      UnauthorizedOperation
-  instance, volume, interface tagged: UnauthorizedOperation
-(DryRunOperation means the request would have been allowed.)
+  devices group, no tags:                         UnauthorizedOperation
+  devices group, instance+volume+interface tagged: DryRunOperation
+  tagged, but the VPC's untagged default group:    UnauthorizedOperation
+(DryRunOperation means the request would have been allowed;
+UnauthorizedOperation means the boundary refused it.)
