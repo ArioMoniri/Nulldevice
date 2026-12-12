@@ -70,6 +70,93 @@ This changes the business model for the two Apple platforms: minimum
 purchase is a day of one Mac (about 30 USD of host cost for the cheapest
 current type), not a minute.
 
+## Apple platforms: the structures that could work, ranked
+
+A second review re-read the current texts (macOS licence, Xcode and Apple
+SDKs agreement, Developer Program agreement) and compared every structure
+we could think of. Strongest first. "Text" means the licence says it;
+"inference" means it is our reading.
+
+**1. A whole Mac leased to one customer for 24 hours or more, with any
+pricing we like.** Text: this is exactly what section 3 allows, and the
+licence says nothing about price. AWS itself bills Mac hosts "per second
+with a 24-hour minimum allocation period to comply with the Apple macOS
+Software License Agreement". So a customer can be *charged* per minute of
+use while the Mac stays theirs alone for the full day; we carry the idle
+hours. It breaks the moment a Mac is handed to someone else inside 24
+hours. Risk: low.
+
+The iOS Simulator fits inside this: the Simulator runs on the Mac that is
+leased to that one customer, so nobody shares it.
+
+**2. The customer brings the Mac.** Their own hardware, or a Mac host in
+their own AWS account that our software merely drives through a role they
+grant and can revoke. Then the customer is Apple's licensee and AWS's
+customer, and we supply software, not Apple software. Nothing in Apple's
+texts targets orchestration tools, and AWS's agreement expects customers
+to let contractors act for them. Risk: low. The customer still pays AWS
+for the day.
+
+**3. Apple's written permission.** The newest macOS licence adds "except
+as otherwise provided in writing ... by an authorized representative of
+Apple" to both the leasing and the virtual-machine clauses, so Apple
+contemplates exceptions. Ask through
+<https://developer.apple.com/contact/macos-license/>. No public example of
+one being granted was found.
+
+**4. A managed service: customers send jobs, we run them on our Macs.**
+GitHub's terms say "You appoint GitHub as your authorized developer with
+respect to Apple software"; AWS Device Farm and Sauce Labs use similar
+words for real devices. No Apple text creates this right; it rests on
+practice. Inference: sending a job and getting results back looks like a
+service, but a shell where the customer chooses every command looks like
+"use and control" and "terminal sharing", which the licence restricts. An
+interactive agent sits on the wrong side of that line. Risk: real.
+
+**5. Simulator only, by API, on shared Macs.** The customer never touches
+macOS. Several services do this. Inference: it weakens the "lease"
+argument but runs straight into the Xcode agreement, which forbids hosting
+its software (the Simulator is part of it) for others. Risk: real.
+
+It makes no legal difference that the user is an AI agent: the customer is
+the lessee and the agent is their tool. Coding, building and testing fit
+"Permitted Developer Services"; general computer use does not. The Turkish
+text of the licence has the same 24-hour rule.
+
+### What we do
+
+- **Launch with 1 and 2.** Reserve-a-Mac (leased for at least 24 hours,
+  billed by use) on our hosts, and bring-your-own-Mac for anyone who
+  prefers to hold the lease themselves.
+- **Ask Apple** the questions below. Add 4 or 5 only if Apple says yes.
+
+Rules the product must keep for structure 1: one customer per Mac for 24
+hours from first allocation; wipe before the next customer; no virtual
+machines of different customers on one Mac; the customer accepts Apple's
+macOS and Xcode terms before first use and we log it; Apple is notified
+before launch; development, build and test use only; one remote-desktop
+connection at most.
+
+For structure 2: the role lives in the customer's account and they can
+revoke it; we never allocate their hosts in our account; no pooling across
+customers.
+
+### Questions to send to Apple
+
+1. Does section 3 apply where customers submit build and test jobs but get
+   no shell on the Mac?
+2. Is such a job service a "service bureau" under section 2I?
+3. Is an AI agent's shell session treated differently from a CI job?
+4. May one customer run many short sessions inside one 24-hour lease,
+   billed per minute of use?
+5. May Simulator operations be offered by API to third parties under the
+   Xcode agreement?
+6. Will Apple grant written permission for leases shorter than 24 hours,
+   or for virtual machines of several customers on one Mac, and on what
+   terms?
+7. If a customer leases the Mac in their own cloud account and uses our
+   software to drive it, is any notice needed from us?
+
 ## Windows
 
 - Desktop Windows 10/11 cannot be rented out this way. AWS sells no client

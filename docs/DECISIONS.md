@@ -2,6 +2,29 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Macs: lease for a day, charge by use; or bring your own
+A second legal review ranked the ways to offer macOS and the iOS
+Simulator. Two fit Apple's licence on a plain reading and are what we
+build: a whole Mac leased to one customer for at least 24 hours, which we
+may still *price* by the minute of use (the licence regulates the lease,
+not the price; we carry the idle hours), and a Mac the customer supplies
+themselves, on their desk or in their own cloud account, which our
+software only drives. The Simulator runs inside the customer's own leased
+Mac, never on a Mac shared with others. Job-only services and
+simulator-only APIs on shared Macs, which others offer, rest on practice
+and not on any Apple text; we add them only with Apple's written yes. The
+questions for Apple are in `docs/legal.md`. Cost of the first model: a
+host is about 30 USD a day whether or not it is used, so pricing must
+cover idle time.
+
+## 2026-12-12: Payments: ask Polar first, Creem as fallback
+Polar supports Türkiye, has prepaid credit built in and already serves a
+comparable business, but lists "VPN, VPS & VDS services" as restricted and
+has a prohibited line about "balances for customers". The owner sends the
+message in `docs/payments-provider.md` before submitting the account
+review. Creem is the fallback: it allows closed-loop prepaid balances in
+writing. Top-ups should start at 20 USD because of the fixed fee.
+
 ## 2026-12-12: Machine devices are a guest agent plus a provisioner
 The hosted service gives every device its own machine. That is built in
 two halves. A guest agent runs inside the machine and carries out

@@ -66,9 +66,11 @@ documents listed in `docs/legal.md`.
 Each as a driver behind the same contract, one customer per machine:
 - Windows: Windows Server instances with the licence included.
 - Android emulator: AOSP images, inside the customer's own machine.
-- macOS and iOS Simulator: a whole Mac reserved for at least 24 hours per
-  customer, as Apple's licence requires. Blocked on legal confirmation
-  (`docs/legal.md`).
+- macOS and iOS Simulator, two ways: a whole Mac leased to one customer
+  for at least 24 hours and charged by use; or a Mac the customer brings
+  (their own machine or their own cloud account) that Nulldevice only
+  drives. Both fit Apple's licence on a plain reading (`docs/legal.md`).
+  Bring-your-own needs no host spending by us and can be built first.
 
 ## Launch
 All five platforms, hosted service open, self-hosting guide complete.
