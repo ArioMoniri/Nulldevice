@@ -20,14 +20,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Actions are pinned to commit SHAs
         run: scripts/check-pinned-actions.sh
 
+      # On a pull request the commits it adds are scanned too: something
+      # committed and removed again is still public.
       - name: No credentials
+        env:
+          CHECK_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
         run: scripts/check-secrets.sh
 
       - name: No private details
+        env:
+          CHECK_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
         run: scripts/check-no-private.sh
 
       - name: Dependencies are older than the cooldown
