@@ -19,6 +19,7 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,11 @@ type Config struct {
 	MaxTTL     time.Duration    // longest lifetime a client may ask for
 	MaxOutput  int              // cap on stdout and on stderr of one command
 	MaxFile    int64            // cap on one uploaded or downloaded file
+	// RatePerMinute is how many requests one account may make a minute
+	// (default 600); MaxInFlight is how many it may have open at once
+	// (default 32). Beyond either, the answer is 429.
+	RatePerMinute int
+	MaxInFlight   int
 }
 
 // Device is the public view of a device.
@@ -79,6 +85,8 @@ type Server struct {
 	doomed    []*device        // destroy failed; retried on every reap
 	owed      []accounts.Entry // refunds that could not be written; retried on every reap
 	closed    bool             // shutting down: nothing new starts
+	limMu     sync.Mutex
+	limits    map[string]*usage // per account
 	// counters, guarded by mu
 	creates, createFailures, destroyFailures int64
 }
@@ -140,6 +148,54 @@ func bearer(r *http.Request) string {
 	return t
 }
 
+// usage is one account's recent request rate and open requests.
+type usage struct {
+	tokens   float64 // requests it may still make right now
+	last     time.Time
+	inFlight int
+}
+
+// admit counts a request against its account's limits. It returns how
+// long to wait if the account is over one of them.
+func (s *Server) admit(account string, now time.Time) (ok bool, wait time.Duration) {
+	rate, open := float64(s.cfg.RatePerMinute), s.cfg.MaxInFlight
+	if rate <= 0 {
+		rate = 600
+	}
+	if open <= 0 {
+		open = 32
+	}
+	s.limMu.Lock()
+	defer s.limMu.Unlock()
+	if s.limits == nil {
+		s.limits = map[string]*usage{}
+	}
+	u := s.limits[account]
+	if u == nil {
+		u = &usage{tokens: rate, last: now}
+		s.limits[account] = u
+	}
+	u.tokens = min(rate, u.tokens+now.Sub(u.last).Seconds()*rate/60)
+	u.last = now
+	if u.inFlight >= open {
+		return false, time.Second
+	}
+	if u.tokens < 1 {
+		return false, time.Duration((1-u.tokens)*60/rate*float64(time.Second)) + time.Second
+	}
+	u.tokens--
+	u.inFlight++
+	return true, 0
+}
+
+func (s *Server) done(account string) {
+	s.limMu.Lock()
+	defer s.limMu.Unlock()
+	if u := s.limits[account]; u != nil {
+		u.inFlight--
+	}
+}
+
 // auth admits a customer and puts their account on the request.
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +204,13 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, "missing or wrong bearer token")
 			return
 		}
+		ok, wait := s.admit(acct.ID, time.Now())
+		if !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
+			fail(w, http.StatusTooManyRequests, "too many requests from this account; slow down and try again")
+			return
+		}
+		defer s.done(acct.ID)
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, acct)))
 	}
 }

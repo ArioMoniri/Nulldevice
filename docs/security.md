@@ -18,7 +18,7 @@ agents on their own machine. It is not yet safe to rent to strangers.**
 | 4 | A caller who hung up during create could leave a container nobody tracked | Fixed, with a test |
 | 5 | A crash of the control plane, or a failed delete, left containers running for ever | Fixed: each device ends by itself after its lifetime, leftovers are swept at start, failed deletes are retried |
 | 6 | Devices can reach each other, the host's network and the cloud metadata address | Open by default. Set `NULLDEVICE_DEVICE_NETWORK` to an isolated network; on a cloud machine also block 169.254.0.0/16 and private ranges for containers and require IMDSv2 with hop limit 1 |
-| 7 | No rate limits; idle connections were held for ever | Idle timeout, a device limit per account and four commands at once per device. Request-rate limits still open |
+| 7 | No rate limits; idle connections were held for ever | Idle timeout, a device limit per account, four commands at once per device, and per account 600 requests a minute and 32 open requests (both settable); beyond that the answer is 429 |
 | 8 | A device could present an endless file and fill the caller's disk on download | Fixed: downloads are capped like uploads and spooled to disk, not memory |
 | 9 | Error text written by programs inside the device was passed on as if the server said it | Fixed for file operations. Command output is, by nature, device text; the MCP tool descriptions now say to treat it as data |
 | 10 | A device could print a Docker-looking error and make its own result disappear | Fixed: the server asks Docker, it does not read the text |

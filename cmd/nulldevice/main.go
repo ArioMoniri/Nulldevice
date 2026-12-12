@@ -66,6 +66,8 @@ Server settings (environment):
   NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default bridge)
   NULLDEVICE_DEVICE_DISK      disk limit per device, for example 10g (needs a quota-capable storage driver)
   NULLDEVICE_MAX_DEVICES      default 10
+  NULLDEVICE_RATE_PER_MINUTE  requests one account may make a minute, default 600
+  NULLDEVICE_MAX_IN_FLIGHT    requests one account may have open at once, default 32
   NULLDEVICE_DEFAULT_TTL      seconds, default 600
   NULLDEVICE_MAX_TTL          seconds, default 3600
 `
@@ -239,6 +241,14 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 }
 
 func serve(ctx context.Context) error {
+	rate, err := envInt("NULLDEVICE_RATE_PER_MINUTE", 600)
+	if err != nil {
+		return err
+	}
+	inFlight, err := envInt("NULLDEVICE_MAX_IN_FLIGHT", 32)
+	if err != nil {
+		return err
+	}
 	maxDev, err := envInt("NULLDEVICE_MAX_DEVICES", 10)
 	if err != nil {
 		return err
@@ -306,14 +316,16 @@ func serve(ctx context.Context) error {
 		prices["linux"] = p
 	}
 	s, err := server.New(server.Config{
-		Store:      store,
-		AdminToken: adminToken,
-		Prices:     prices,
-		MaxDevices: maxDev,
-		DefaultTTL: time.Duration(defTTL) * time.Second,
-		MaxTTL:     time.Duration(maxTTL) * time.Second,
-		MaxOutput:  1 << 20,
-		MaxFile:    64 << 20,
+		Store:         store,
+		AdminToken:    adminToken,
+		Prices:        prices,
+		MaxDevices:    maxDev,
+		DefaultTTL:    time.Duration(defTTL) * time.Second,
+		MaxTTL:        time.Duration(maxTTL) * time.Second,
+		MaxOutput:     1 << 20,
+		MaxFile:       64 << 20,
+		RatePerMinute: rate,
+		MaxInFlight:   inFlight,
 	}, linux)
 	if err != nil {
 		return err

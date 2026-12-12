@@ -607,3 +607,52 @@ func TestLeftoverMachinesAreCollected(t *testing.T) {
 		t.Errorf("the driver was asked to collect %d times, want 1", d.Collected)
 	}
 }
+
+func TestRequestRateIsLimitedPerAccount(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.RatePerMinute = 5 })
+	other, otherTok := newAccount(t, ts, "bob")
+	_ = other
+	var last *http.Response
+	for i := 0; i < 6; i++ {
+		last, _ = do(t, ts, "GET", "/v1/devices", token, nil)
+	}
+	if last.StatusCode != http.StatusTooManyRequests || last.Header.Get("Retry-After") == "" {
+		t.Errorf("sixth request in a burst: got %d, Retry-After %q", last.StatusCode, last.Header.Get("Retry-After"))
+	}
+	if resp, _ := do(t, ts, "GET", "/v1/devices", otherTok, nil); resp.StatusCode != http.StatusOK {
+		t.Errorf("another account was slowed down too: %d", resp.StatusCode)
+	}
+}
+
+func TestRequestsInFlightAreLimitedPerAccount(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.MaxInFlight = 2 })
+	_, body := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
+	var dev Device
+	json.Unmarshal(body, &dev)
+	// Two uploads that never finish hold two requests open.
+	var writers []*io.PipeWriter
+	for i := 0; i < 2; i++ {
+		pr, pw := io.Pipe()
+		writers = append(writers, pw)
+		req, _ := http.NewRequest("PUT", ts.URL+"/v1/devices/"+dev.ID+"/files?path=/x", pr)
+		req.Header.Set("Authorization", "Bearer "+token)
+		go func() {
+			if resp, err := http.DefaultClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
+		}()
+		pw.Write([]byte("start"))
+	}
+	time.Sleep(100 * time.Millisecond)
+	resp, _ := do(t, ts, "GET", "/v1/devices", token, nil)
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("third request while two are open: got %d, want 429", resp.StatusCode)
+	}
+	for _, w := range writers {
+		w.Close()
+	}
+	time.Sleep(100 * time.Millisecond)
+	if resp, _ := do(t, ts, "GET", "/v1/devices", token, nil); resp.StatusCode != http.StatusOK {
+		t.Errorf("after the uploads ended: got %d", resp.StatusCode)
+	}
+}
