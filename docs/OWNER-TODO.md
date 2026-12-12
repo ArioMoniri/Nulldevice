@@ -5,55 +5,16 @@ holds account IDs, email addresses, keys or billing identifiers.
 
 ## Waiting on you now
 
-### 1. Publish the boundary once more (small fix)
-The allow-list boundary was applied on 2026-12-12 and works: the live
-policy matched the repository, and 20 of 21 checks passed. The one failure
-was a mistake in the policy itself: a wildcard also refused *reading* the
-inline policy of a Nulldevice role, so the drift check could not run. The
-file is corrected (and now lets the role use the policy simulator, which
-only reads). Publish it again the same way. Nothing got looser except
-those two read-only actions.
+### 1. Nothing urgent in AWS
+The allow-list boundary is live (version 3, published 2026-12-12) and
+verified: it matches `docs/owner/boundary-policy.json`, all 21 checks of
+`scripts/verify-phase0.sh` pass under it, and live probes confirm that KMS
+is refused, an untagged VPC is refused and a tagged one is allowed.
 
-This correction could not be dry-run: the applied boundary refuses the
-simulator. The agent verifies after you publish.
-
-What to do, as an administrator (CloudShell works):
-
-```sh
-git clone https://github.com/<owner>/<repository>.git   # or git pull
-cd <repository>/docs/owner
-./update-boundary.sh
-```
-
-It publishes `boundary-policy.json` as a new version of
-`nulldevice-boundary` and changes nothing else. No cost. It prints the one
-command that switches back to the previous version.
-
-What the role can do afterwards:
-- read: describe EC2, read IAM, budgets, quotas, prices;
-- EC2: a fixed list of create actions, each of which must tag what it
-  creates `Project=nulldevice` and build only on tagged resources; change
-  or delete only tagged resources;
-- IAM: roles, policies and instance profiles named `nulldevice-*`, every
-  role carrying this boundary; never the boundary or the bootstrap role;
-- S3 buckets, log groups, budgets, topics and secrets named `nulldevice-*`.
-
-Gone entirely: KMS, creating or changing audit trails, alarms, reserved
-purchases, network interfaces, snapshot copies, the shared GitHub login
-provider, service-linked roles, anything not listed.
-
-Checked before handing over: 54 cases in the IAM policy simulator
-(`docs/evidence/05-boundary-v2-simulation.txt`). **It has not been applied
-or tried against live resources**, so something Nulldevice needs may turn
-out to be missing. After you apply it, tell the agent; it re-runs
-`scripts/verify-phase0.sh` and reports anything refused.
-
-Still open after this version:
-- the role can read every IAM policy and role in the account (needed to
-  manage its own);
+What it still allows that you should know about:
+- the role can read every IAM policy and role in the account;
 - it can point the trust of a `nulldevice-*` role at any outside account
-  or repository. Such a role is still held by the boundary, but review new
-  roles;
+  or repository (that role is still held by the boundary);
 - a launch must tag its network interface and volumes, or it is refused.
 
 A separate AWS account remains the only exact separation.
@@ -69,6 +30,7 @@ You chose to keep one plain access key. Every few months: IAM, Users,
 claude.ai cloud environment, then delete the old key.
 
 ## Done
+- Allow-list boundary applied and verified (2026-12-12, version 3).
 - `Project` cost allocation tag activated (2026-12-12). Budgets count spend
   from then on; AWS evaluates them a few times a day, so an alarm can lag
   by 8 to 12 hours.

@@ -18,4 +18,5 @@ PASS NAT gateway is available
 PASS no instance has a public address
 PASS role nulldevice-github-ci carries the boundary
 PASS plan for infra/state shows no changes
-FAIL plan for infra/dev shows no changes
+PASS plan for infra/dev shows no changes
+OK: Phase 0 foundations verified

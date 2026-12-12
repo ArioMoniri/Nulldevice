@@ -63,7 +63,7 @@ own fresh virtual machine; the customer never gets the Mac itself, because
 AWS's scrub between tenants takes hours. Everything is in
 `docs/security.md`.
 
-## 2026-12-12: The boundary is an allow-list (drafted, owner applies)
+## 2026-12-12: The boundary is an allow-list (applied, version 3)
 Two reviews of the boundary found the same weakness: it allowed whole
 services and then denied dangerous actions by name, and names were missed
 (replacing another project's root volume, tagging its encryption keys,
@@ -73,8 +73,9 @@ boundary now allows only what Nulldevice uses and refuses the rest by
 default; the tag rules stay on top. KMS, alarms, new audit trails and the
 shared GitHub login provider are no longer reachable at all. Cost: each
 new need (for example a new EC2 action for a driver) is a boundary change
-the owner must apply. Tested only in the policy simulator, 54 cases; the
-role cannot change its own boundary. A dedicated account remains the only
+the owner must apply. Tested in the policy simulator (54 cases), then applied by the owner and
+verified live: all checks pass, and one mistake (a rule that also blocked
+reading role policies) was found by that live run and fixed in version 3. A dedicated account remains the only
 exact separation.
 
 ## 2026-12-12: Linux devices are containers for self-hosting, not for strangers
@@ -238,5 +239,4 @@ Phase 2 and is tested only against Polar's sandbox.
 - No spending ceiling; budget alarms at 100, 500, 1,000 and 2,500 USD a month.
 
 ## Open
-- The tightened boundary is waiting for the owner to apply it.
 - Mac Dedicated Host quota requests are with AWS, awaiting approval.
