@@ -791,3 +791,47 @@ func TestOpenAPINamesEveryRoute(t *testing.T) {
 		}
 	}
 }
+
+// Every error carries a short code that does not change when the wording
+// does, so an agent can decide what to do without reading prose.
+func TestErrorsCarryStableCodes(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) {
+		c.Prices = map[string]int64{"fake": 100}
+		c.RatePerMinute = 1000
+	})
+	_, poor := newAccount(t, ts, "poor")
+	code := func(resp *http.Response, body []byte) string {
+		var e struct {
+			Error, Code string
+		}
+		json.Unmarshal(body, &e)
+		if e.Error == "" {
+			t.Errorf("status %d has no error text: %s", resp.StatusCode, body)
+		}
+		return e.Code
+	}
+	cases := []struct {
+		method, path, tok, body, want string
+	}{
+		{"GET", "/v1/devices", "wrong-token-wrong-token-wrong", "", "unauthorized"},
+		{"GET", "/v1/devices/dev_nope", token, "", "not_found"},
+		{"POST", "/v1/devices", token, `{"platform":"nope"}`, "invalid_request"},
+		{"POST", "/v1/devices", poor, `{"platform":"fake"}`, "insufficient_credit"},
+	}
+	for _, c := range cases {
+		if got := code(do(t, ts, c.method, c.path, c.tok, []byte(c.body))); got != c.want {
+			t.Errorf("%s %s: code %q, want %q", c.method, c.path, got, c.want)
+		}
+	}
+	// The account "poor" may hold two devices; the default one three.
+	ts2, _, _ := newTest(t, func(c *Config) { c.MaxDevices = 1 })
+	do(t, ts2, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
+	if got := code(do(t, ts2, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))); got != "device_limit" {
+		t.Errorf("over the device limit: code %q", got)
+	}
+	ts3, _, _ := newTest(t, func(c *Config) { c.RatePerMinute = 1 })
+	do(t, ts3, "GET", "/v1/devices", token, nil)
+	if got := code(do(t, ts3, "GET", "/v1/devices", token, nil)); got != "rate_limited" {
+		t.Errorf("over the request rate: code %q", got)
+	}
+}

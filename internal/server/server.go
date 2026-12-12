@@ -218,7 +218,7 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 		ok, wait := s.admit(acct.ID, time.Now())
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
-			fail(w, http.StatusTooManyRequests, "too many requests from this account; slow down and try again")
+			failCode(w, http.StatusTooManyRequests, "rate_limited", "too many requests from this account; slow down and try again")
 			return
 		}
 		defer s.done(acct.ID)
@@ -326,11 +326,11 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	case s.owned(acct.ID)+s.pendingBy[acct.ID] >= acct.MaxDevices:
 		s.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "your device limit is reached; destroy one first")
+		failCode(w, http.StatusTooManyRequests, "device_limit", "your device limit is reached; destroy one first")
 		return
 	case len(s.devices)+s.pending >= s.cfg.MaxDevices:
 		s.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "the service is at capacity; try again shortly")
+		failCode(w, http.StatusTooManyRequests, "at_capacity", "the service is at capacity; try again shortly")
 		return
 	}
 	s.pending++
@@ -381,7 +381,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			release()
 			if errors.Is(err, accounts.ErrOverLimit) {
-				fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+				failCode(w, http.StatusTooManyRequests, "spend_limit", "this account's daily spending limit is reached; try again later or ask for a higher limit")
 				return
 			}
 			if errors.Is(err, accounts.ErrInsufficient) {
@@ -500,7 +500,7 @@ func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device)
 		ref := fmt.Sprintf("%s+%d", d.ID, total)
 		err := s.cfg.Store.PostCapped(accounts.Entry{Account: d.owner, Kind: "extend", Amount: -d.price * extra, Ref: ref, Note: d.Platform}, s.cfg.MaxSpendPerDay, 24*time.Hour)
 		if errors.Is(err, accounts.ErrOverLimit) {
-			fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+			failCode(w, http.StatusTooManyRequests, "spend_limit", "this account's daily spending limit is reached; try again later or ask for a higher limit")
 			return
 		}
 		if errors.Is(err, accounts.ErrInsufficient) {
@@ -571,7 +571,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	case d.execs <- struct{}{}:
 		defer func() { <-d.execs }()
 	default:
-		fail(w, http.StatusTooManyRequests, "too many commands are running on this device; wait for one to finish")
+		failCode(w, http.StatusTooManyRequests, "device_busy", "too many commands are running on this device; wait for one to finish")
 		return
 	}
 	// Only the program name is logged: arguments often carry secrets.
@@ -674,7 +674,7 @@ func (d *device) busy(w http.ResponseWriter) bool {
 	case d.execs <- struct{}{}:
 		return true
 	default:
-		fail(w, http.StatusTooManyRequests, "too many operations are running on this device; wait for one to finish")
+		failCode(w, http.StatusTooManyRequests, "device_busy", "too many operations are running on this device; wait for one to finish")
 		return false
 	}
 }
@@ -1132,8 +1132,33 @@ func driverFail(w http.ResponseWriter, err error) {
 	fail(w, http.StatusBadGateway, "the device could not carry out the request")
 }
 
-func fail(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
+// Every error has a short code that stays the same when the wording
+// changes, so a program can tell the cases apart. Most follow from the
+// status; a 429 says which limit was reached.
+var defaultCodes = map[int]string{
+	http.StatusBadRequest:            "invalid_request",
+	http.StatusUnauthorized:          "unauthorized",
+	http.StatusPaymentRequired:       "insufficient_credit",
+	http.StatusNotFound:              "not_found",
+	http.StatusConflict:              "conflict",
+	http.StatusGone:                  "device_expired",
+	http.StatusRequestEntityTooLarge: "too_large",
+	http.StatusTooManyRequests:       "limit_reached",
+	http.StatusInternalServerError:   "internal",
+	http.StatusBadGateway:            "device_unavailable",
+	http.StatusServiceUnavailable:    "unavailable",
+}
+
+func fail(w http.ResponseWriter, status int, msg string) {
+	code := defaultCodes[status]
+	if code == "" {
+		code = "error"
+	}
+	failCode(w, status, code, msg)
+}
+
+func failCode(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

@@ -20,7 +20,11 @@ components:
       type: object
       required: [error]
       properties:
-        error: { type: string, description: What went wrong, in plain words. }
+        error: { type: string, description: What went wrong, in plain words. The wording may change. }
+        code:
+          type: string
+          description: A short code that does not change.
+          enum: [invalid_request, unauthorized, insufficient_credit, not_found, conflict, device_expired, too_large, limit_reached, rate_limited, device_limit, at_capacity, spend_limit, device_busy, internal, device_unavailable, unavailable, error]
     Device:
       type: object
       required: [id, platform, created_at, expires_at]
