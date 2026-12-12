@@ -18,7 +18,8 @@ Service.
 3. Your balance is shown by `GET /v1/account`, the `account` tool and
    the console. [DECISION R1: state what one credit unit is worth, e.g.
    one unit = one US cent, and the currency of refunds.]
-4. Expiry: [as decided under T4 in the Terms of Service].
+4. Credit expires 12 months after your last purchase of credit. Each
+   new purchase starts the 12 months again for your whole balance.
 
 ## 2. What a device costs
 
@@ -33,7 +34,8 @@ Service.
 1. If a device ends before its paid lifetime, the unused whole minutes
    go back to your balance. You do not need to ask.
 2. This applies when you destroy the device early and when we lose it
-   through our own failure. [Outage time: as decided under T3.]
+   through our own failure. You are not charged for the time our own
+   systems were down.
 3. It does not apply to a device we stopped because of a breach of the
    Acceptable Use Policy.
 4. Mac reservations have a 24-hour minimum that is not returned. [As
@@ -47,21 +49,16 @@ started, so 16 units are used and 44 come back.
 
 1. **Unused credit is refundable. Used credit is not.**
 2. **When you close your account**, we refund your unused paid credit.
-   [Conditions: as decided under T5.]
-3. **EU and UK consumers** can also withdraw from a purchase within 14
-   days and get back the unused part. See the Terms of Service.
-   [Delete if business-only, T1.]
-4. **Other cases.** [DECISION R2: refunds of unused credit while the
-   account stays open. Option A: on request, at any time. Option B: on
-   request within [14 / 30] days of the top-up. Option C: only on
-   closure.]
-5. Refunds go to the original payment method through the merchant of
+3. **While your account is open**, you can ask for your unused paid
+   credit back at any time.
+4. Refunds go to the original payment method through the merchant of
    record. We cannot pay to a different card or person. Tax is refunded
    as the merchant of record's rules provide.
-6. Refunds are requested at [contact email] from the account's email
+5. Refunds are requested at [contact email] from the account's email
    address. We aim to process them within [10] business days.
    [DECISION R3: minimum refund amount, if any.]
-7. Promotional or free credit has no cash value and is not refunded.
+6. Promotional or free credit has no cash value and is not refunded.
+7. Credit that has expired is not refunded.
 8. Credit is spent in this order: [DECISION R4: promotional first, then
    oldest paid credit first / other].
 
@@ -83,7 +80,8 @@ started, so 16 units are used and 44 come back.
    Devices already running may finish.
 3. If the payment is reversed, that credit is removed. If it was already
    spent, your balance goes negative and you cannot start devices until
-   it is cleared. [Debt: as decided under T6.]
+   it is cleared. You can clear it by buying credit. We do not pursue a
+   negative balance as a debt.
 4. If the dispute is decided in our favour, the hold is released.
 5. Repeated disputes can lead to suspension.
 

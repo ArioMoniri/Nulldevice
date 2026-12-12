@@ -52,14 +52,11 @@ blocked destinations. Current limits are shown by the API.
 
 ## 3. Who may use the Service
 
-3.1. You must be able to enter a binding contract. [DECISION T1: who may
-buy. Option A: businesses and professionals only; you confirm you are not
-acting as a consumer. Option B: consumers too, in which case section 8
-applies and consumer law in your country may override parts of these
-terms.]
+3.1. You must be able to enter a binding contract. The Service is for
+businesses and developers only. You confirm that you use it for your
+business, trade or profession, and not as a consumer. See section 8.
 
-3.2. [DECISION T2: minimum age. Option A: 18. Option B: the age of
-majority where you live.]
+3.2. You must be at least 18 years old.
 
 3.3. If you use the Service for an organisation, you confirm you may bind
 it, and "you" means that organisation.
@@ -156,28 +153,19 @@ lifetime, the unused whole minutes are returned to your balance. This is
 automatic.
 
 7.7. **If our side fails.** If a device is lost because our systems
-failed, we return the unused whole minutes. [DECISION T3: how to treat
-the time our control system was down. Option A (how the software works
-today): minutes are returned from the moment our system restarts; the
-time it was down is charged, because we cannot know when the device
-really stopped. Option B: return all minutes from the start of the
-outage. Option C: return the whole charge for any device lost to our
-failure.]
+failed, we return the unused whole minutes. You are not charged for the
+time our own systems were down. You pay only for the minutes up to the
+moment our systems were last known to be working.
 
-7.8. **Expiry.** [DECISION T4: expiry of unused credit. Option A: credit
-does not expire. Option B: credit expires [24] months after the last
-top-up or use on the account, with a reminder by email [30] days before.
-Option C: paid credit never expires; promotional credit expires after
-[period]. Note: design notes recommend a long expiry; some countries
-restrict expiry of prepaid balances.]
+7.8. **Expiry.** Credit expires 12 months after your last purchase of
+credit. Each new purchase starts the 12 months again for your whole
+balance. Expired credit is removed from your balance.
 
-7.9. **Closing your account.** If you close your account, or we close it
-other than for a serious breach, we refund the unused paid credit. See
-the Refund and Credit Policy for how. [DECISION T5: conditions on this
-refund. Options: no conditions; a minimum amount of [amount]; less any
-payment fee we cannot recover; only within [period] of the top-up, with
-older credit refunded as the law requires.] Promotional or free credit is
-never refunded.
+7.9. **Refunds of unused credit.** Unused paid credit is refundable. You
+can ask for it back at any time while your account is open. If you close
+your account, or we close it other than for a serious breach, we refund
+the unused paid credit. See the Refund and Credit Policy for how.
+Promotional or free credit is never refunded.
 
 7.10. **Chargebacks and reversed payments.** Talk to us first; we will
 usually fix a billing problem faster than your bank. If a payment is
@@ -187,10 +175,9 @@ is removed.
 
 7.11. **Negative balance.** If removed credit was already spent, your
 balance goes below zero. You cannot start devices until it is back at
-zero or above. [DECISION T6: whether a negative balance is a debt you
-must pay on demand, with or without the dispute fee charged to us, or
-only a block on further use.] Repeated disputes may lead to suspension
-or closure.
+zero or above. You can settle it by buying credit. We do not pursue a
+negative balance as a debt. Repeated disputes may lead to suspension or
+closure.
 
 7.12. **Price changes.** We may change prices. A change does not affect
 a device already running, or the amount of credit you hold. [DECISION
@@ -200,35 +187,17 @@ or [30] days' notice.]
 7.13. **Taxes.** Prices exclude taxes unless stated. The merchant of
 record adds the tax that applies to your purchase.
 
-## 8. Consumers in the EU and UK: right to withdraw
+## 8. No sales to consumers
 
-[DECISION T8: keep this section (if consumers may buy, T1 option B), or
-delete it and sell to businesses only (T1 option A).]
+8.1. We sell the Service only to businesses and developers who use it
+for their business, trade or profession.
 
-8.1. This section applies only if you are a consumer living in the
-European Economic Area or the United Kingdom.
+8.2. We do not sell to consumers. A consumer is a person who buys for
+purposes outside their business, trade or profession. If that is you, do
+not open an account or buy credit.
 
-8.2. You may withdraw from a credit purchase within 14 days of the
-purchase, without giving a reason. Tell us at [contact email] or tell the
-merchant of record. [A model withdrawal form is at [link].]
-
-8.3. If you withdraw, you get back the credit you have not used.
-
-8.4. The Service starts as soon as you use credit. When you start a
-device within the 14 days you expressly ask us to begin performing during
-the withdrawal period. You accept that you will pay for what you have
-used up to the moment you withdraw, and that you lose the right to
-withdraw from a service that has been fully performed.
-
-8.5. We will ask you to confirm this request before your first device
-[at checkout / at first device start], and we keep a record of it.
-[DECISION T9: where the express request is collected, given that the
-buyer may be a person and the user an agent. Options: a checkbox at
-checkout; a one-time confirmation in the console before the first token
-is issued.]
-
-8.6. Nothing in these terms takes away rights that consumer law gives
-you and that cannot be waived.
+8.3. These terms therefore contain no consumer withdrawal period.
+Section 7.9 still lets you ask for your unused paid credit back.
 
 ## 9. Devices are temporary
 
@@ -429,17 +398,11 @@ cost of redoing work; exposure of credentials you put on a device; what
 your agents did; or any indirect, special or consequential loss.
 
 15.3. Subject to 15.1, our total liability to you for everything arising
-from the Service in any 12 months is limited to [DECISION T14: the cap.
-Option A: the amount you paid for credit in the 12 months before the
-event. Option B: the greater of that amount and [fixed amount]. Option
-C: a fixed amount of [amount]. Decide also whether data protection
-claims under the DPA have the same or a separate cap.]
+from the Service in any 12 months is limited to the amount you paid for
+credit in the 12 months before the event.
 
 15.4. Your first remedy for a device that failed is the return of unused
 minutes under section 7.
-
-15.5. If you are a consumer, these limits apply only as far as your
-country's law allows.
 
 ## 16. Indemnity
 
@@ -459,9 +422,6 @@ licence in sections 11 or 12, or the law.
 if you wish, and not settle in a way that binds you without your
 consent.
 
-16.3. [DECISION T15: whether this indemnity applies to consumers. In
-many countries it must be removed or narrowed for them.]
-
 ## 17. Export control and sanctions
 
 17.1. The Service runs on infrastructure in the United States. United
@@ -477,9 +437,9 @@ region under comprehensive sanctions.
 or to move software or technology in breach of export law.
 
 17.4. We block access from those places and may screen customer names.
-We may refuse or close an account to comply. [DECISION T16: list the
-blocked countries and regions in these terms, or refer to a published
-list that we update.]
+We may refuse or close an account to comply. The current list of blocked
+countries and regions is published on our website at [link to list of
+blocked countries]. We update it when the law changes.
 
 ## 18. Changes to these terms
 
@@ -496,10 +456,10 @@ after that date means you accept the change.
 
 ## 19. Governing law and disputes
 
-19.1. These terms are governed by [governing law and courts]. [DECISION
-T18: governing law, and courts or arbitration. Note that EU and UK
-consumers keep the protection of their home law and courts whatever is
-written here.]
+19.1. These terms are governed by the law of Türkiye. Disputes go to
+the courts of Istanbul, Türkiye. [Note for legal review: a lawyer should
+confirm that this choice of law and courts suits customers outside
+Türkiye.]
 
 19.2. Before any formal step, each of us will try for [30] days to
 settle a dispute by writing to the other.

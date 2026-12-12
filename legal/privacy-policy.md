@@ -99,9 +99,9 @@ it.
 | Data | Kept for |
 |---|---|
 | Device content | Until the device is destroyed. No backups |
-| Audit log | [DECISION P5: 30 / 60 / 90 days], then deleted |
-| Network flow metadata | [DECISION P5: 30 / 60 / 90 days], then deleted |
-| Service logs | [DECISION P5: 30 / 60 / 90 days], then deleted |
+| Audit log | 90 days, then deleted |
+| Network flow metadata | 90 days, then deleted |
+| Service logs | 90 days, then deleted |
 | Account data | While the account is open, then [DECISION P6: period after closure, e.g. 30 days / 12 months] |
 | Token hashes | Until the token is revoked or the account closed |
 | Ledger and purchase records | [DECISION P7: the tax and accounting period in [Operator's country], e.g. [5 / 10] years] |
@@ -222,8 +222,7 @@ confirm an exemption applies.]
 ## 11. Children
 
 11.1. The service is for professional software work. It is not directed
-at children. You must be at least [18 / the age set in the Terms of
-Service] to hold an account.
+at children. You must be at least 18 years old to hold an account.
 
 11.2. We do not knowingly collect children's personal data. If you
 believe a child has opened an account, tell us and we will close it.

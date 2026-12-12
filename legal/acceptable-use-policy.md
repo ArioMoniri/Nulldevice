@@ -202,14 +202,18 @@ them in order.
    requests.
 
 5.2. **We may act at once and without notice** when there is a risk to
-others, to the Service or to our standing with our providers.
-[DECISION A4: no prior notice in any case, or notice "where practicable"
-for lower-risk breaches.]
+others, to the Service or to our standing with our providers. **For
+attacks on others (2.1 to 2.4), spam (2.7) and mining (2.10) we suspend
+the account at once, without notice.** [DECISION A4: for other,
+lower-risk breaches: no prior notice in any case, or notice "where
+practicable".]
 
-5.3. **Repeat breaches.** [DECISION A5: the repeat-offender rule.
-Example: a second confirmed breach within [12] months leads to closure;
-serious breaches (2.1 to 2.5, 2.13, 2.17, 2.18) lead to closure the
-first time.]
+5.3. **Repeat breaches.** If an attack, spam or mining happens again
+after a suspension, we close the account. [DECISION A5: the rest of the
+repeat-offender rule. Whether a repeat counts only within a period, for
+example [12] months; whether a repeat of other breaches also leads to
+closure; and whether the most serious breaches (for example 2.5, 2.17,
+2.18) lead to closure the first time.]
 
 5.4. **Statement of reasons.** When we restrict your account we tell you
 what we did, why, on what facts and which rule, unless the law forbids

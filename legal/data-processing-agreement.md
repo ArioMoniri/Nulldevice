@@ -114,10 +114,11 @@ first and give notice without delay afterwards.
 
 ## 6. Personal data breaches
 
-6.1. We notify you without undue delay, and in any case within
-[DECISION D4: 24 / 48 / 72 hours], after we become aware of a personal
-data breach affecting device content. [Note for review: the controller
-has 72 hours of its own; 72 hours for the processor leaves it none.]
+6.1. We notify you without undue delay, and in any case within 72
+hours, after we become aware of a personal data breach affecting device
+content. [Note for legal review: you, as controller, have 72 hours of
+your own to tell the authority. A lawyer should confirm that 72 hours
+for us is acceptable to customers.]
 
 6.2. Notice goes to the email address on your account. Keep it current.
 

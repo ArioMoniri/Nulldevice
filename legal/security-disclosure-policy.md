@@ -27,12 +27,15 @@ Policy.
 
 ## 2. How to report
 
-2.1. [DECISION S1: reporting channel. Option A: a private security
-advisory on the project's GitHub repository (what the README says
-today). Option B: email to [security email]. Option C: both.]
+2.1. Report in one of two ways:
 
-2.2. [If email: encrypt sensitive reports with our key at [link to PGP
-key]. DECISION S2: publish a key or not.]
+- open a private security advisory on the project's GitHub repository;
+  or
+- send an email to [security email].
+
+2.2. [DECISION S2: publish a PGP key for email reports or not. If yes:
+you can encrypt sensitive email reports with our key at [link to PGP
+key].]
 
 2.3. Do not open a public issue for a security problem.
 
@@ -90,9 +93,8 @@ this promise can be made under the law of [Operator's country], and its
 wording. We cannot authorise testing of third parties' systems or waive
 their rights.]
 
-4.5. **Rewards.** [DECISION S5: Option A: no bounty; thanks and credit
-only. Option B: service credit for valid reports. Option C: a paid
-bounty with a published scale.]
+4.5. **Rewards.** We do not pay rewards for reports. We thank you and,
+if you wish, name you in the advisory.
 
 ## 5. Disclosure
 
@@ -126,8 +128,9 @@ vulnerabilities:
 
 Publish this at `https://[service domain]/.well-known/security.txt`. It
 follows RFC 9116. Replace the placeholders, set `Expires` to less than
-one year ahead, and renew it before then. Remove the lines that do not
-apply after decisions S1 and S2. [DECISION S7: whether to sign the file
+one year ahead, and renew it before then. Keep both `Contact` lines.
+Remove the `Encryption` line if no PGP key is published (decision S2).
+[DECISION S7: whether to sign the file
 with OpenPGP.]
 
 ```text
