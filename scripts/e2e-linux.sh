@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 bin="$tmp/nulldevice"
 go build -o "$bin" ./cmd/nulldevice
 
-export NULLDEVICE_TOKEN="e2e-$RANDOM$RANDOM"
+export NULLDEVICE_TOKEN="e2e-token-$RANDOM-$RANDOM-$RANDOM-$RANDOM"
 export NULLDEVICE_LISTEN="127.0.0.1:${NULLDEVICE_E2E_PORT:-8099}"
 export NULLDEVICE_URL="http://$NULLDEVICE_LISTEN"
 export NULLDEVICE_DATA_DIR="$tmp/data"

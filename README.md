@@ -19,39 +19,75 @@ server and one prepaid balance cover five platforms:
 ## Status
 
 Early. Linux devices work on a single machine: the API, the CLI and the MCP
-server drive real containers. The other platforms, balances and the hosted
-service are not built yet. [ROADMAP.md](ROADMAP.md) has the order.
+server drive real containers, with separate accounts and optional
+pay-per-minute balances. The other platforms, the payments link and the
+hosted service are not built yet. [ROADMAP.md](ROADMAP.md) has the order.
+
+It is safe for running your own agents on your own machine. It is not yet
+safe to rent to strangers; [docs/security.md](docs/security.md) says why.
 
 ## Try it
 
-Needs Docker.
+Needs Docker with Compose. Nothing else: the CLI runs inside the container.
 
 ```sh
-export NULLDEVICE_TOKEN=$(openssl rand -hex 24)
+export NULLDEVICE_TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 docker compose up --build -d
 
-export NULLDEVICE_URL=http://127.0.0.1:8080
-go build -o nulldevice ./cmd/nulldevice
+nd() { docker compose exec -e NULLDEVICE_TOKEN nulldevice nulldevice "$@"; }
 
-id=$(./nulldevice create linux 600)     # a Linux device for ten minutes
-./nulldevice exec "$id" -- uname -a
-./nulldevice push "$id" notes.txt /work/notes.txt
-./nulldevice pull "$id" /work/notes.txt -
-./nulldevice destroy "$id"
+id=$(nd create linux 600)               # a Linux device for ten minutes
+nd exec "$id" -- uname -a
+nd exec "$id" -- sh -c 'echo hello > /work.txt'
+nd pull "$id" /work.txt -
+nd extend "$id" 300                     # five more minutes
+nd destroy "$id"
 ```
 
-For an AI agent, register `nulldevice mcp` as an MCP server (stdio) with
-the same two environment variables. It offers `device_create`,
-`device_exec`, `device_write_file`, `device_read_file`, `device_list` and
-`device_destroy`.
+To use the CLI from your own shell instead, build it (Go 1.24):
+`go build -o nulldevice ./cmd/nulldevice`. It talks to
+`http://127.0.0.1:8080` unless `NULLDEVICE_URL` says otherwise.
 
-The HTTP API is the same thing underneath: `POST /v1/devices`,
-`POST /v1/devices/{id}/exec`, `PUT` and `GET /v1/devices/{id}/files?path=`,
-`DELETE /v1/devices/{id}`, all with `Authorization: Bearer <token>`.
+**For an AI agent**, register `nulldevice mcp` as an MCP server (stdio)
+with `NULLDEVICE_TOKEN` (and `NULLDEVICE_URL` if needed). Tools:
+`device_create`, `device_exec` (with working directory, environment and a
+background mode for servers), `device_write_file`, `device_read_file`,
+`device_list`, `device_extend`, `account`, `device_destroy`.
 
-The control plane starts devices through the Docker socket, which is root
-on that machine. Run it on a machine you are willing to hand over, and keep
-the port on localhost unless TLS is in front of it.
+**The HTTP API** is the same thing underneath, with
+`Authorization: Bearer <token>`:
+
+| Call | What |
+|---|---|
+| `POST /v1/devices` | Start a device. Send `Idempotency-Key` to make retries safe |
+| `GET /v1/devices`, `GET /v1/devices/{id}` | Your devices |
+| `POST /v1/devices/{id}/exec` | Run a command |
+| `PUT`, `GET /v1/devices/{id}/files?path=` | Move a file in or out |
+| `POST /v1/devices/{id}/extend` | Add time |
+| `DELETE /v1/devices/{id}` | Destroy |
+| `GET /v1/account` | Balance, limits, prices |
+
+**Several users.** Set `NULLDEVICE_ADMIN_TOKEN` as well (or instead), then:
+
+```sh
+nda() { docker compose exec -e NULLDEVICE_ADMIN_TOKEN nulldevice nulldevice admin "$@"; }
+nda account-create alice 2              # prints alice's token once
+nda credit <account id> 5000 order-1    # only if you set a price
+nda disable <account id>                # stops the customer and their devices
+```
+
+Each account sees only its own devices. Charging is off unless you set
+`NULLDEVICE_PRICE_LINUX` (credit units per minute).
+
+**Your data** (accounts, the ledger, the audit log) is in the
+`nulldevice-data` volume. Back that volume up; to upgrade, pull the new
+code and run `docker compose up --build -d` again. Devices do not survive
+a restart; what was paid for and not used is refunded.
+
+**Know this before you run it.** The control plane starts devices through
+the Docker socket, which is root on that machine. Run it on a machine you
+are willing to hand over, and keep the port on localhost unless TLS is in
+front of it.
 
 ## How it will work
 
@@ -74,9 +110,10 @@ projects, see [docs/self-hosting-aws.md](docs/self-hosting-aws.md).
 
 ## What is in this repository
 
-The public parts: guest agent, CLI, driver contract, skills and recipes.
-Billing and the hosted console are private. The hosted service runs this
-code, not a fork of it.
+Everything needed to run it yourself: the control plane, CLI, MCP server,
+driver contract, accounts and the ledger. The hosted service's console and
+its payments link will be private. The hosted service runs this code, not
+a fork of it.
 
 | Path | What |
 |---|---|
@@ -91,6 +128,7 @@ code, not a fork of it.
 | `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
 | `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
 | `docs/security.md` | What a security review found, what is fixed, and the gates before strangers are let in |
+| `docs/prior-art.md` | How comparable services solve the same problems, and what to adopt |
 | `docs/legal.md` | Licence and compliance constraints (research, not legal advice) |
 | `docs/billing-polar.md` | Payments design (not built yet) |
 | `assets/` | The header animation, as SVG and as Lottie |

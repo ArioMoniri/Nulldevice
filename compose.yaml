@@ -11,12 +11,17 @@ services:
   nulldevice:
     build: .
     environment:
-      NULLDEVICE_TOKEN: ${NULLDEVICE_TOKEN:?set NULLDEVICE_TOKEN to a long random value}
+      # One user: set NULLDEVICE_TOKEN. Several users: set
+      # NULLDEVICE_ADMIN_TOKEN and create accounts with `nulldevice admin`.
+      NULLDEVICE_TOKEN: ${NULLDEVICE_TOKEN:-}
       NULLDEVICE_ADMIN_TOKEN: ${NULLDEVICE_ADMIN_TOKEN:-}
       NULLDEVICE_PRICE_LINUX: ${NULLDEVICE_PRICE_LINUX:-}
       NULLDEVICE_DATA_DIR: /data
       NULLDEVICE_LINUX_IMAGE: ${NULLDEVICE_LINUX_IMAGE:-debian:stable-slim}
       NULLDEVICE_MAX_DEVICES: ${NULLDEVICE_MAX_DEVICES:-10}
+      NULLDEVICE_ALLOWED_IMAGES: ${NULLDEVICE_ALLOWED_IMAGES:-}
+      NULLDEVICE_DEFAULT_TTL: ${NULLDEVICE_DEFAULT_TTL:-600}
+      NULLDEVICE_MAX_TTL: ${NULLDEVICE_MAX_TTL:-3600}
       NULLDEVICE_DEVICE_NETWORK: ${NULLDEVICE_DEVICE_NETWORK:-bridge}
       NULLDEVICE_DEVICE_DISK: ${NULLDEVICE_DEVICE_DISK:-}
     ports:
@@ -25,7 +30,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - nulldevice-data:/data
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 90s   # time to destroy every device before exit
 
 volumes:
   nulldevice-data:

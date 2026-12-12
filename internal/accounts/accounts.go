@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -114,6 +115,12 @@ func Open(dir string) (*Store, error) {
 			var e Entry
 			if err := json.Unmarshal(line, &e); err != nil {
 				return nil, fmt.Errorf("ledger.jsonl line %d is damaged; refusing to start with a wrong balance", n+1)
+			}
+			if _, ok := s.accounts[e.Account]; !ok {
+				return nil, fmt.Errorf("ledger.jsonl line %d belongs to account %s, which is not in accounts.json; restore accounts.json rather than lose that credit", n+1, e.Account)
+			}
+			if s.seen[e.Account+"|"+e.Kind+"|"+e.Ref] {
+				continue // the same entry written twice counts once
 			}
 			s.apply(e)
 		}
@@ -221,7 +228,13 @@ func (s *Store) Ensure(name, token string, maxDevices int) (Account, error) {
 	h := hash(token)
 	for _, a := range s.accounts {
 		if a.Managed {
-			a.Name, a.TokenHash, a.MaxDevices, a.Disabled = name, h, maxDevices, false
+			// An account switched off because the variable was removed has
+			// no token; setting the variable again switches it back on. A
+			// disable by the operator is left alone.
+			if a.TokenHash == "" {
+				a.Disabled = false
+			}
+			a.Name, a.TokenHash, a.MaxDevices = name, h, maxDevices
 			return *a, s.save()
 		}
 	}
@@ -237,8 +250,8 @@ func (s *Store) DisableManaged() error {
 	defer s.mu.Unlock()
 	changed := false
 	for _, a := range s.accounts {
-		if a.Managed && !a.Disabled {
-			a.Disabled, changed = true, true
+		if a.Managed && a.TokenHash != "" {
+			a.Disabled, a.TokenHash, changed = true, "", true
 		}
 	}
 	if !changed {
@@ -257,7 +270,7 @@ func (s *Store) Authenticate(token string) (Account, bool) {
 	defer s.mu.Unlock()
 	var found *Account
 	for _, a := range s.accounts { // every account is compared, so timing tells nothing
-		if subtle.ConstantTimeCompare(h, []byte(a.TokenHash)) == 1 {
+		if a.TokenHash != "" && subtle.ConstantTimeCompare(h, []byte(a.TokenHash)) == 1 {
 			found = a
 		}
 	}
@@ -336,10 +349,17 @@ func (s *Store) Post(e Entry) error {
 	}
 	e.At = time.Now().UTC()
 	b, _ := json.Marshal(e)
-	if _, err := s.ledger.Write(append(b, '\n')); err != nil {
-		return err
+	// If the write or the flush fails, take the line back out, so the
+	// file never holds half an entry or one we then report as failed.
+	before, serr := s.ledger.Seek(0, io.SeekEnd)
+	_, err := s.ledger.Write(append(b, '\n'))
+	if err == nil {
+		err = s.ledger.Sync()
 	}
-	if err := s.ledger.Sync(); err != nil {
+	if err != nil {
+		if serr == nil {
+			s.ledger.Truncate(before)
+		}
 		return err
 	}
 	s.apply(e)
@@ -367,8 +387,20 @@ func (s *Store) Audit(account, action, device, result string) {
 	b, _ := json.Marshal(map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result})
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Keep one previous file: the log is fed by customers and must not
+	// be able to fill the disk the ledger lives on.
+	if fi, err := s.audit.Stat(); err == nil && fi.Size() > auditMax {
+		p := filepath.Join(s.dir, "audit.log")
+		s.audit.Close()
+		os.Rename(p, p+".1")
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			s.audit = f
+		}
+	}
 	s.audit.Write(append(b, '\n'))
 }
+
+const auditMax = 64 << 20
 
 // Unsettled returns the usage entries that have no refund yet: devices
 // that may have died with the server without getting their unused minutes

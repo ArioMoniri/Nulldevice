@@ -22,6 +22,8 @@ type Driver struct {
 	// Create fail with that message.
 	FailDestroy int
 	FailCreate  string
+	LastExec    driver.ExecRequest
+	PanicCreate bool
 }
 
 func New() *Driver { return &Driver{devices: map[string]map[string][]byte{}} }
@@ -31,6 +33,9 @@ func (d *Driver) Platform() string { return "fake" }
 func (d *Driver) Create(_ context.Context, spec driver.Spec) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.PanicCreate {
+		panic("driver bug")
+	}
 	if d.FailCreate != "" {
 		return "", fmt.Errorf("%s", d.FailCreate)
 	}
@@ -48,6 +53,7 @@ func (d *Driver) Exec(_ context.Context, h string, req driver.ExecRequest) (driv
 	if _, ok := d.devices[h]; !ok {
 		return driver.ExecResult{}, driver.ErrNotFound
 	}
+	d.LastExec = req
 	if len(req.Command) > 0 && req.Command[0] == "false" {
 		return driver.ExecResult{ExitCode: 1}, nil
 	}

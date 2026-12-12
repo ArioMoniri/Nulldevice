@@ -2,6 +2,26 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Third review round, and what agents were missing
+A third security pass tried to break the earlier fixes and could not get
+across accounts or get free usage. It found disk-fault and overload gaps,
+now fixed: a failed ledger write is taken back out, a line written twice
+counts once, a ledger naming an unknown account refuses to load, the audit
+log rotates, downloads are spooled to disk, a panicking driver no longer
+leaks capacity, and tokens set by hand must be at least 24 characters.
+Still open: a refund that cannot be written is kept only in memory, and
+there is no per-account cap on requests in flight.
+
+An improvements review asked what agents and self-hosters lacked. Added:
+working directory and environment for commands, a background mode for
+servers, extending a device, an account tool, safe retries of create with
+`Idempotency-Key`, a clear "expired" answer, and tool calls that run side
+by side. Each installation now labels its own devices, so two control
+planes on one machine (or the test suite) never remove each other's.
+Shutdown destroys devices first. The README's quick start now needs only
+Docker. `docs/prior-art.md` records how comparable services solve the same
+problems and which of their practices we adopt.
+
 ## 2026-12-12: Second review round on accounts and billing
 A code review of the accounts work found and reproduced: refunds lost on a
 crash, a half-written ledger line swallowing the next entry, devices

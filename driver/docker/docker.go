@@ -32,6 +32,9 @@ type Config struct {
 	PidsLimit     int      // docker --pids-limit, default 512
 	Network       string   // docker --network, default "bridge"; "none" cuts the device off
 	Disk          string   // docker --storage-opt size=, for example 10g; needs a storage driver with quotas
+	// Instance separates control planes that share one Docker daemon:
+	// Sweep only removes containers carrying the same instance label.
+	Instance string
 }
 
 type Driver struct{ cfg Config }
@@ -52,14 +55,19 @@ func New(cfg Config) *Driver {
 	if cfg.Network == "" {
 		cfg.Network = "bridge"
 	}
+	if !instanceRe.MatchString(cfg.Instance) {
+		cfg.Instance = "default"
+	}
 	return &Driver{cfg: cfg}
 }
 
 func (d *Driver) Platform() string { return "linux" }
 
 var (
-	handleRe = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
-	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]*$`)
+	handleRe   = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
+	instanceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	envKeyRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	imageRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:@-]*$`)
 )
 
 func (d *Driver) resolveImage(img string) (string, error) {
@@ -97,12 +105,14 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	name := "nulldevice-" + hex.EncodeToString(nameBytes)
 	// The device ends by itself a little after its lifetime, so a crashed
 	// control plane cannot leave it running.
-	life := "infinity"
+	// The device's main process waits for a deadline kept in a file, so
+	// the deadline can be moved when the lifetime is extended.
+	deadline := "9999999999"
 	if spec.TTL > 0 {
-		life = strconv.Itoa(int(spec.TTL.Seconds()) + 2)
+		deadline = strconv.FormatInt(time.Now().Add(spec.TTL).Unix()+2, 10)
 	}
 	args := []string{"run", "--detach", "--rm", "--name", name,
-		"--label", "nulldevice=1",
+		"--label", "nulldevice=1", "--label", "nulldevice.instance=" + d.cfg.Instance,
 		"--memory", d.cfg.Memory, "--memory-swap", d.cfg.Memory, "--cpus", d.cfg.CPUs,
 		"--pids-limit", strconv.Itoa(d.cfg.PidsLimit),
 		"--security-opt", "no-new-privileges",
@@ -116,14 +126,18 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	if d.cfg.Disk != "" {
 		args = append(args, "--storage-opt", "size="+d.cfg.Disk)
 	}
-	args = append(args, "--entrypoint", "sleep", img, life)
+	args = append(args, "--entrypoint", "sh", img, "-c",
+		`echo "$0" > `+deadlineFile+`; while [ "$(date +%s)" -lt "$(cat `+deadlineFile+`)" ]; do sleep 1; done`, deadline)
 
 	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
 	out, stderr, code, err := run(startCtx, nil, 0, args...)
 	h := strings.TrimSpace(string(out.data))
 	if err != nil || code != 0 || !handleRe.MatchString(h) || ctx.Err() != nil {
-		run(startCtx, nil, 0, "rm", "--force", "--volumes", name)
+		// A fresh clock: the start may have used up its own.
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cleanCancel()
+		run(cleanCtx, nil, 0, "rm", "--force", "--volumes", name)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -136,7 +150,7 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 // daemon. The control plane calls it at start, when it knows of no
 // devices, so anything still labelled is left over from a previous run.
 func (d *Driver) Sweep(ctx context.Context) (int, error) {
-	out, errb, code, err := run(ctx, nil, 0, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label=nulldevice=1")
+	out, errb, code, err := run(ctx, nil, 0, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label=nulldevice.instance="+d.cfg.Instance)
 	if err != nil || code != 0 {
 		return 0, fmt.Errorf("docker ps: %s", firstLine(errb, err))
 	}
@@ -147,6 +161,24 @@ func (d *Driver) Sweep(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+const deadlineFile = "/tmp/.nulldevice-deadline"
+
+// Extend moves the deadline after which the device ends by itself.
+func (d *Driver) Extend(ctx context.Context, h string, ttlFromNow time.Duration) error {
+	if !handleRe.MatchString(h) {
+		return driver.ErrNotFound
+	}
+	deadline := strconv.FormatInt(time.Now().Add(ttlFromNow).Unix()+2, 10)
+	_, _, code, err := run(ctx, nil, 0, "exec", h, "sh", "-c", `echo "$0" > `+deadlineFile, deadline)
+	if err != nil || code != 0 {
+		if !running(ctx, h) {
+			return driver.ErrNotFound
+		}
+		return errors.New("the lifetime could not be extended on the device")
+	}
+	return nil
 }
 
 // running asks Docker whether the container exists and is running. It is
@@ -160,7 +192,17 @@ func (d *Driver) Exec(ctx context.Context, h string, req driver.ExecRequest) (dr
 	if !handleRe.MatchString(h) {
 		return driver.ExecResult{}, driver.ErrNotFound
 	}
-	args := []string{"exec", "-i", h}
+	args := []string{"exec", "-i"}
+	if req.Dir != "" {
+		args = append(args, "--workdir", req.Dir)
+	}
+	for k, v := range req.Env {
+		if !envKeyRe.MatchString(k) {
+			return driver.ExecResult{}, fmt.Errorf("invalid environment variable name")
+		}
+		args = append(args, "--env", k+"="+v)
+	}
+	args = append(args, h)
 	secs := 0
 	if req.Timeout > 0 {
 		// The limit is enforced inside the device, so the command really

@@ -31,7 +31,9 @@ type Spec struct {
 
 // ExecRequest is one command to run on a device.
 type ExecRequest struct {
-	Command []string      // argv; never passed through a shell by the driver
+	Command []string // argv; never passed through a shell by the driver
+	Dir     string   // working directory; empty means the device's default
+	Env     map[string]string
 	Stdin   []byte        // optional
 	Timeout time.Duration // 0 means the caller's context decides
 	// MaxOutput caps stdout and stderr separately. Extra output is dropped
@@ -71,6 +73,12 @@ type Driver interface {
 // a failure before anything is started or charged.
 type SpecChecker interface {
 	Check(spec Spec) error
+}
+
+// Extender is implemented by drivers whose devices end by themselves and
+// therefore must be told when their lifetime grows.
+type Extender interface {
+	Extend(ctx context.Context, handle string, ttlFromNow time.Duration) error
 }
 
 // Sweeper is implemented by drivers that can find and remove devices a

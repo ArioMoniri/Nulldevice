@@ -437,3 +437,115 @@ func TestRestartRefundsDevicesThatDiedWithTheServer(t *testing.T) {
 		t.Errorf("reconcile is not repeat-safe: %d", b)
 	}
 }
+
+func TestExecPassesDirectoryAndEnvironment(t *testing.T) {
+	ts, d, _ := newTest(t, nil)
+	dev := create(t, ts, `{"platform":"fake"}`)
+	resp, _ := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/exec", token, []byte(`{"command":["echo"],"cwd":"/work","env":{"A":"1"}}`))
+	if resp.StatusCode != 200 || d.LastExec.Dir != "/work" || d.LastExec.Env["A"] != "1" {
+		t.Errorf("cwd and env did not reach the driver: %d %+v", resp.StatusCode, d.LastExec)
+	}
+	for _, body := range []string{`{"command":["echo"],"cwd":"relative"}`, `{"command":["echo"],"env":{"BAD NAME":"1"}}`, `{"command":["echo"],"env":{"A=B":"1"}}`} {
+		if resp, _ := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/exec", token, []byte(body)); resp.StatusCode != 400 {
+			t.Errorf("%s: got %d, want 400", body, resp.StatusCode)
+		}
+	}
+}
+
+func TestExtend(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) {
+		c.MaxDevices = 10
+		c.Prices = map[string]int64{"fake": 100}
+		c.MaxTTL = 10 * time.Minute
+	})
+	id, alice := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":500,"ref":"o"}`, nil)
+	_, b := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","ttl_seconds":120}`))
+	var dev Device
+	json.Unmarshal(b, &dev)
+	resp, b := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/extend", alice, []byte(`{"seconds":120}`))
+	var ext Device
+	json.Unmarshal(b, &ext)
+	if resp.StatusCode != 200 || ext.ExpiresAt.Sub(dev.ExpiresAt) != 2*time.Minute {
+		t.Fatalf("extend: %d %s", resp.StatusCode, b)
+	}
+	if bal := s.cfg.Store.Balance(id); bal != 100 {
+		t.Errorf("balance after 2+2 minutes at 100: %d, want 100", bal)
+	}
+	if resp, _ := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/extend", alice, []byte(`{"seconds":120}`)); resp.StatusCode != http.StatusPaymentRequired {
+		t.Errorf("extend without credit: got %d, want 402", resp.StatusCode)
+	}
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":5000,"ref":"o2"}`, nil)
+	if resp, _ := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/extend", alice, []byte(`{"seconds":3600}`)); resp.StatusCode != 400 {
+		t.Errorf("extend past the maximum remaining time: got %d, want 400", resp.StatusCode)
+	}
+	// Destroying early gives back everything unused, extension included.
+	do(t, ts, "DELETE", "/v1/devices/"+dev.ID, alice, nil)
+	if bal := s.cfg.Store.Balance(id); bal != 5100+300 {
+		t.Errorf("balance after early destroy: %d, want 5400 (3 of 4 minutes back)", bal)
+	}
+}
+
+func TestExpiredDeviceSaysSo(t *testing.T) {
+	ts, _, _ := newTest(t, nil)
+	dev := create(t, ts, `{"platform":"fake","ttl_seconds":1}`)
+	time.Sleep(1100 * time.Millisecond)
+	resp, b := do(t, ts, "GET", "/v1/devices/"+dev.ID, token, nil)
+	if resp.StatusCode != http.StatusGone || !strings.Contains(string(b), "expired") {
+		t.Errorf("an expired device: got %d %s, want 410 and the word expired", resp.StatusCode, b)
+	}
+}
+
+func TestRetriedCreateDoesNotStartOrChargeTwice(t *testing.T) {
+	ts, d, s := newTest(t, func(c *Config) { c.MaxDevices = 10; c.Prices = map[string]int64{"fake": 100} })
+	id, alice := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":1000,"ref":"o"}`, nil)
+	post := func() (int, Device) {
+		req, _ := http.NewRequest("POST", ts.URL+"/v1/devices", strings.NewReader(`{"platform":"fake","ttl_seconds":60}`))
+		req.Header.Set("Authorization", "Bearer "+alice)
+		req.Header.Set("Idempotency-Key", "attempt-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var dev Device
+		json.NewDecoder(resp.Body).Decode(&dev)
+		return resp.StatusCode, dev
+	}
+	c1, d1 := post()
+	c2, d2 := post()
+	if c1 != 201 || c2 != 200 || d1.ID != d2.ID || d.Alive() != 1 {
+		t.Errorf("retry: codes %d %d, ids %s %s, devices %d", c1, c2, d1.ID, d2.ID, d.Alive())
+	}
+	if bal := s.cfg.Store.Balance(id); bal != 900 {
+		t.Errorf("charged twice: balance %d, want 900", bal)
+	}
+}
+
+func TestDriverPanicDoesNotLeakCapacity(t *testing.T) {
+	ts, d, _ := newTest(t, func(c *Config) { c.MaxDevices = 2 })
+	d.PanicCreate = true
+	for i := 0; i < 3; i++ {
+		req, _ := http.NewRequest("POST", ts.URL+"/v1/devices", strings.NewReader(`{"platform":"fake"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	d.PanicCreate = false
+	if resp, b := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`)); resp.StatusCode != 201 {
+		t.Errorf("after driver panics the service is stuck full: %d %s", resp.StatusCode, b)
+	}
+}
+
+func TestOwnLimitIsReportedBeforeGlobalCapacity(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.MaxDevices = 2 })
+	_, alice := newAccount(t, ts, "alice") // limit 2
+	do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`))
+	do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`))
+	_, b := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`))
+	if !strings.Contains(string(b), "your device limit") {
+		t.Errorf("at both limits the caller should hear about their own: %s", b)
+	}
+}

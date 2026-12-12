@@ -82,11 +82,26 @@ func (c *Client) List(ctx context.Context) ([]Device, error) {
 	return out.Devices, err
 }
 
-func (c *Client) Exec(ctx context.Context, id string, command []string, stdin string, timeoutSeconds int) (ExecResult, error) {
+// ExecOptions are the optional parts of a command.
+type ExecOptions struct {
+	Cwd            string
+	Env            map[string]string
+	Stdin          string
+	TimeoutSeconds int
+}
+
+func (c *Client) Exec(ctx context.Context, id string, command []string, o ExecOptions) (ExecResult, error) {
 	var r ExecResult
 	_, err := c.do(ctx, "POST", "/v1/devices/"+url.PathEscape(id)+"/exec",
-		jsonBody(map[string]any{"command": command, "stdin": stdin, "timeout_seconds": timeoutSeconds}), &r)
+		jsonBody(map[string]any{"command": command, "cwd": o.Cwd, "env": o.Env, "stdin": o.Stdin, "timeout_seconds": o.TimeoutSeconds}), &r)
 	return r, err
+}
+
+// Extend adds time to a device.
+func (c *Client) Extend(ctx context.Context, id string, seconds int) (Device, error) {
+	var d Device
+	_, err := c.do(ctx, "POST", "/v1/devices/"+url.PathEscape(id)+"/extend", jsonBody(map[string]any{"seconds": seconds}), &d)
+	return d, err
 }
 
 func (c *Client) WriteFile(ctx context.Context, id, path string, r io.Reader) error {

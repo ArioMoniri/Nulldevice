@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +15,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -54,6 +57,7 @@ type device struct {
 	minutes int64         // minutes paid up front
 	started time.Time     // keeps the monotonic clock, unlike CreatedAt
 	execs   chan struct{} // limits commands running at once on this device
+	mu      sync.Mutex    // guards ExpiresAt and minutes, which extend changes
 }
 
 // ExecResponse is the result of one command.
@@ -105,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/devices/{id}", s.auth(s.withDevice(s.handleGet)))
 	mux.HandleFunc("DELETE /v1/devices/{id}", s.auth(s.withDevice(s.handleDelete)))
 	mux.HandleFunc("POST /v1/devices/{id}/exec", s.auth(s.withDevice(s.handleExec)))
+	mux.HandleFunc("POST /v1/devices/{id}/extend", s.auth(s.withDevice(s.handleExtend)))
 	mux.HandleFunc("PUT /v1/devices/{id}/files", s.auth(s.withDevice(s.handlePutFile)))
 	mux.HandleFunc("GET /v1/devices/{id}/files", s.auth(s.withDevice(s.handleGetFile)))
 	mux.HandleFunc("POST /v1/admin/accounts", s.admin(s.handleAdminCreate))
@@ -162,12 +167,32 @@ func (s *Server) withDevice(next func(http.ResponseWriter, *http.Request, *devic
 		s.mu.Lock()
 		d, ok := s.devices[r.PathValue("id")]
 		s.mu.Unlock()
-		if !ok || d.owner != caller(r).ID || !time.Now().Before(d.ExpiresAt) {
+		if !ok || d.owner != caller(r).ID {
 			fail(w, http.StatusNotFound, "no such device")
+			return
+		}
+		// The owner is told plainly, so an agent creates a new device
+		// instead of retrying a dead one.
+		if !time.Now().Before(d.expires()) {
+			fail(w, http.StatusGone, "this device has expired; create a new one")
 			return
 		}
 		next(w, r, d)
 	}
+}
+
+// expires reads the expiry, which extend can move.
+func (d *device) expires() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ExpiresAt
+}
+
+// view is a copy of the public fields that is safe to hand out.
+func (d *device) view() Device {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Device
 }
 
 // owned counts an account's devices. The caller holds s.mu.
@@ -221,28 +246,56 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		fail(w, http.StatusServiceUnavailable, "the service is shutting down")
 		return
-	case len(s.devices)+s.pending >= s.cfg.MaxDevices:
-		s.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "the service is at capacity; try again shortly")
-		return
 	case s.owned(acct.ID)+s.pendingBy[acct.ID] >= acct.MaxDevices:
 		s.mu.Unlock()
 		fail(w, http.StatusTooManyRequests, "your device limit is reached; destroy one first")
+		return
+	case len(s.devices)+s.pending >= s.cfg.MaxDevices:
+		s.mu.Unlock()
+		fail(w, http.StatusTooManyRequests, "the service is at capacity; try again shortly")
 		return
 	}
 	s.pending++
 	s.pendingBy[acct.ID]++
 	s.mu.Unlock()
+	reserved := true
 	release := func() {
+		if !reserved {
+			return
+		}
+		reserved = false
 		s.mu.Lock()
 		s.pending--
 		s.pendingBy[acct.ID]--
 		s.mu.Unlock()
 	}
+	// Whatever happens below, even a panic in a driver, the reserved
+	// slot is given back.
+	defer release()
 
+	// A caller that repeats a create it is unsure about sends the same
+	// Idempotency-Key: the device then gets the same ID, so the retry
+	// finds the first device instead of starting and paying for a second.
+	id := newID()
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		if len(key) > 200 {
+			release()
+			fail(w, http.StatusBadRequest, "Idempotency-Key is too long")
+			return
+		}
+		sum := sha256.Sum256([]byte(acct.ID + "\x00" + key))
+		id = "dev_" + hex.EncodeToString(sum[:12])
+		s.mu.Lock()
+		existing, found := s.devices[id]
+		s.mu.Unlock()
+		if found {
+			release()
+			writeJSON(w, http.StatusOK, existing.view())
+			return
+		}
+	}
 	// The whole lifetime is paid up front, so a balance can never go
 	// below zero; unused whole minutes come back when the device ends.
-	id := newID()
 	price := s.cfg.Prices[req.Platform]
 	minutes := int64((ttl + time.Minute - 1) / time.Minute)
 	if price > 0 {
@@ -251,6 +304,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			release()
 			if errors.Is(err, accounts.ErrInsufficient) {
 				fail(w, http.StatusPaymentRequired, fmt.Sprintf("not enough credit: %d minute(s) of %s cost %d", minutes, req.Platform, price*minutes))
+				return
+			}
+			if errors.Is(err, accounts.ErrDuplicate) {
+				fail(w, http.StatusConflict, "a device was already created with this Idempotency-Key and has ended; use a new key")
 				return
 			}
 			log.Printf("ledger: %v", err)
@@ -279,6 +336,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// down or the account may have been disabled. Then it must not live.
 	current, exists := s.cfg.Store.Get(acct.ID)
 	s.mu.Lock()
+	reserved = false
 	s.pending--
 	s.pendingBy[acct.ID]--
 	stale := s.closed || !exists || current.Disabled
@@ -295,7 +353,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cfg.Store.Audit(acct.ID, "device.create", id, req.Platform)
-	writeJSON(w, http.StatusCreated, d.Device)
+	// A disable that landed in the instant between the check and the
+	// insert would have missed this device; look once more.
+	if now, ok := s.cfg.Store.Get(acct.ID); !ok || now.Disabled {
+		s.destroy(d)
+		fail(w, http.StatusServiceUnavailable, "the device could not be handed over")
+		return
+	}
+	writeJSON(w, http.StatusCreated, d.view())
 }
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +369,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	out := make([]Device, 0, len(s.devices))
 	for _, d := range s.devices {
 		if d.owner == me {
-			out = append(out, d.Device)
+			out = append(out, d.view())
 		}
 	}
 	s.mu.Unlock()
@@ -313,6 +378,56 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGet(w http.ResponseWriter, _ *http.Request, d *device) {
+	writeJSON(w, http.StatusOK, d.view())
+}
+
+// handleExtend adds time to a device and charges the extra minutes.
+func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device) {
+	var req struct {
+		Seconds int `json:"seconds"`
+	}
+	max := int(s.cfg.MaxTTL.Seconds())
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.Seconds <= 0 || req.Seconds > max {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("seconds must be between 1 and %d", max))
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	newExpiry := d.ExpiresAt.Add(time.Duration(req.Seconds) * time.Second)
+	if time.Until(newExpiry) > s.cfg.MaxTTL {
+		fail(w, http.StatusBadRequest, fmt.Sprintf("a device may have at most %d seconds left", max))
+		return
+	}
+	total := int64((newExpiry.Sub(d.CreatedAt) + time.Minute - 1) / time.Minute)
+	extra := total - d.minutes
+	if d.price > 0 && extra > 0 {
+		ref := fmt.Sprintf("%s+%d", d.ID, total)
+		err := s.cfg.Store.Post(accounts.Entry{Account: d.owner, Kind: "extend", Amount: -d.price * extra, Ref: ref, Note: d.Platform})
+		if errors.Is(err, accounts.ErrInsufficient) {
+			fail(w, http.StatusPaymentRequired, fmt.Sprintf("not enough credit: %d more minute(s) cost %d", extra, d.price*extra))
+			return
+		}
+		if err != nil {
+			log.Printf("ledger: %v", err)
+			fail(w, http.StatusInternalServerError, "the charge could not be recorded")
+			return
+		}
+	}
+	if ext, ok := d.drv.(driver.Extender); ok {
+		if err := ext.Extend(r.Context(), d.handle, time.Until(newExpiry)); err != nil {
+			if d.price > 0 && extra > 0 {
+				s.refund(d.owner, fmt.Sprintf("%s+%d", d.ID, total), d.price*extra, "extension failed")
+			}
+			log.Printf("extend %s: %v", d.ID, err)
+			fail(w, http.StatusBadGateway, "the device could not be extended")
+			return
+		}
+	}
+	if extra > 0 {
+		d.minutes = total
+	}
+	d.ExpiresAt = newExpiry
+	s.cfg.Store.Audit(d.owner, "device.extend", d.ID, fmt.Sprint(req.Seconds))
 	writeJSON(w, http.StatusOK, d.Device)
 }
 
@@ -323,9 +438,11 @@ func (s *Server) handleDelete(w http.ResponseWriter, _ *http.Request, d *device)
 
 func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	var req struct {
-		Command        []string `json:"command"`
-		Stdin          string   `json:"stdin"`
-		TimeoutSeconds int      `json:"timeout_seconds"`
+		Command        []string          `json:"command"`
+		Cwd            string            `json:"cwd"`
+		Env            map[string]string `json:"env"`
+		Stdin          string            `json:"stdin"`
+		TimeoutSeconds int               `json:"timeout_seconds"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
@@ -334,6 +451,20 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	if len(req.Command) == 0 || req.Command[0] == "" {
 		fail(w, http.StatusBadRequest, `command must be a non-empty list, for example ["sh","-c","uname -a"]`)
 		return
+	}
+	if req.Cwd != "" && (!strings.HasPrefix(req.Cwd, "/") || strings.ContainsRune(req.Cwd, 0)) {
+		fail(w, http.StatusBadRequest, "cwd must be an absolute path")
+		return
+	}
+	if len(req.Env) > 64 {
+		fail(w, http.StatusBadRequest, "at most 64 environment variables")
+		return
+	}
+	for k, v := range req.Env {
+		if !envName.MatchString(k) || strings.ContainsRune(v, 0) {
+			fail(w, http.StatusBadRequest, "environment variable names must be letters, digits and underscores")
+			return
+		}
 	}
 	select {
 	case d.execs <- struct{}{}:
@@ -348,7 +479,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	if req.TimeoutSeconds < 0 || req.TimeoutSeconds > int(s.cfg.MaxTTL.Seconds()) {
 		timeout = 0
 	}
-	if left := time.Until(d.ExpiresAt); timeout <= 0 || timeout > left {
+	if left := time.Until(d.expires()); timeout <= 0 || timeout > left {
 		timeout = left // a command never outlives its device
 	}
 	// The driver enforces the limit and reports it; our own deadline is a
@@ -356,7 +487,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout+5*time.Second)
 	defer cancel()
 	res, err := d.drv.Exec(ctx, d.handle, driver.ExecRequest{
-		Command: req.Command, Stdin: []byte(req.Stdin), Timeout: timeout, MaxOutput: s.cfg.MaxOutput,
+		Command: req.Command, Dir: req.Cwd, Env: req.Env, Stdin: []byte(req.Stdin), Timeout: timeout, MaxOutput: s.cfg.MaxOutput,
 	})
 	if err != nil {
 		driverFail(w, err)
@@ -407,7 +538,16 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 	s.cfg.Store.Audit(d.owner, "device.read_file", d.ID, p)
 	// Read into a bounded buffer first: a device can make any path an
 	// endless file, and the caller must not be handed one.
-	buf := &boundedBuffer{max: s.cfg.MaxFile}
+	// It is spooled to a temporary file, not held in memory, so many
+	// downloads at once cannot exhaust the server.
+	tmp, err := os.CreateTemp("", "nulldevice-download-*")
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "the download could not be prepared")
+		return
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	buf := &boundedWriter{w: tmp, max: s.cfg.MaxFile}
 	if err := d.drv.ReadFile(r.Context(), d.handle, p, buf); err != nil {
 		if buf.over {
 			fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file is larger than %d bytes", s.cfg.MaxFile))
@@ -416,9 +556,14 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 		driverFail(w, err)
 		return
 	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		fail(w, http.StatusInternalServerError, "the download could not be prepared")
+		return
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", fmt.Sprint(buf.n))
 	w.WriteHeader(http.StatusOK)
-	w.Write(buf.data)
+	io.Copy(w, tmp)
 }
 
 // busy takes one of the device's slots for a file transfer, so that many
@@ -435,19 +580,21 @@ func (d *device) busy(w http.ResponseWriter) bool {
 
 func (d *device) done() { <-d.execs }
 
-type boundedBuffer struct {
-	data []byte
+type boundedWriter struct {
+	w    io.Writer
+	n    int64
 	max  int64
 	over bool
 }
 
-func (b *boundedBuffer) Write(p []byte) (int, error) {
-	if int64(len(b.data)+len(p)) > b.max {
+func (b *boundedWriter) Write(p []byte) (int, error) {
+	if b.n+int64(len(p)) > b.max {
 		b.over = true
 		return 0, errors.New("file too large")
 	}
-	b.data = append(b.data, p...)
-	return len(p), nil
+	n, err := b.w.Write(p)
+	b.n += int64(n)
+	return n, err
 }
 
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
@@ -574,7 +721,7 @@ func (s *Server) Reap(now time.Time) {
 	s.mu.Lock()
 	var expired []*device
 	for _, d := range s.devices {
-		if !now.Before(d.ExpiresAt) {
+		if !now.Before(d.expires()) {
 			expired = append(expired, d)
 		}
 	}
@@ -664,7 +811,10 @@ func (s *Server) destroy(d *device) {
 		if used < 1 {
 			used = 1 // a started minute is charged
 		}
-		if unused := d.minutes - used; unused > 0 {
+		d.mu.Lock()
+		paid := d.minutes
+		d.mu.Unlock()
+		if unused := paid - used; unused > 0 {
 			s.refund(d.owner, d.ID, unused*d.price, "unused minutes")
 		}
 	}
@@ -719,6 +869,8 @@ func (s *Server) platforms() []string {
 	sort.Strings(out)
 	return out
 }
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func cleanPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	p := r.URL.Query().Get("path")

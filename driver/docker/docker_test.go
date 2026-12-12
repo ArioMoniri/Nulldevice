@@ -97,7 +97,7 @@ func TestRealContainer(t *testing.T) {
 
 func count(t *testing.T) int {
 	t.Helper()
-	out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=nulldevice=1").Output()
+	out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=nulldevice.instance=test-leaks").Output()
 	return len(strings.Fields(string(out)))
 }
 
@@ -106,7 +106,15 @@ func TestHardeningAndLeaks(t *testing.T) {
 		t.Skip("no Docker daemon")
 	}
 	ctx := context.Background()
-	d := New(Config{DefaultImage: "debian:stable-slim"})
+	// Its own instance name: sweeping must never touch anyone else's
+	// devices, including a self-hoster's real ones on this machine.
+	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-leaks"})
+	other := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-other"})
+	keep, err := other.Create(ctx, driver.Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { other.Destroy(ctx, keep) })
 	d.Sweep(ctx)
 
 	// A create whose caller has gone away must not leave a container.
@@ -123,6 +131,10 @@ func TestHardeningAndLeaks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	res0, _ := d.Exec(ctx, h, driver.ExecRequest{Command: []string{"sh", "-c", "echo $PWD $GREETING"}, Dir: "/tmp", Env: map[string]string{"GREETING": "hello there"}, MaxOutput: 1024})
+	if strings.TrimSpace(string(res0.Stdout)) != "/tmp hello there" {
+		t.Errorf("working directory and environment: %q", res0.Stdout)
+	}
 	// Text printed by the device must not be mistaken for a Docker error.
 	res, err := d.Exec(ctx, h, driver.ExecRequest{Command: []string{"sh", "-c", "echo 'No such container' >&2; exit 1"}, MaxOutput: 1024})
 	if err != nil || res.ExitCode != 1 {
@@ -138,15 +150,29 @@ func TestHardeningAndLeaks(t *testing.T) {
 	if strings.TrimSpace(string(res.Stdout)) != "refused" {
 		t.Errorf("mount inside the device: %q", res.Stdout)
 	}
-	// A device outlives neither its TTL nor a crashed control plane.
-	time.Sleep(8 * time.Second)
-	if n := count(t); n != 0 {
-		t.Errorf("the container is still there after its lifetime: %d", n)
+	// Extending moves the device's own deadline...
+	if err := d.Extend(ctx, h, 6*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4500 * time.Millisecond)
+	if n := count(t); n != 1 {
+		t.Fatalf("an extended device ended at its old deadline: %d", n)
+	}
+	// ...and it still outlives neither that nor a crashed control plane.
+	ended := false
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !ended; time.Sleep(300 * time.Millisecond) {
+		ended = count(t) == 0
+	}
+	if !ended {
+		t.Error("the container is still there after its lifetime")
 	}
 
 	h2, _ := d.Create(ctx, driver.Spec{})
 	_ = h2
 	if n, err := d.Sweep(ctx); err != nil || n != 1 || count(t) != 0 {
 		t.Errorf("sweep: removed %d, err %v, left %d", n, err, count(t))
+	}
+	if _, err := other.Exec(ctx, keep, driver.ExecRequest{Command: []string{"true"}}); err != nil {
+		t.Errorf("sweep removed a device of another control plane: %v", err)
 	}
 }

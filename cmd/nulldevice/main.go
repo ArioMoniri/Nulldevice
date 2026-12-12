@@ -30,12 +30,13 @@ const usage = `nulldevice: short-lived devices for AI agents
 Server:
   nulldevice serve                      run the control plane
 
-Client (needs NULLDEVICE_URL and NULLDEVICE_TOKEN):
+Client (needs NULLDEVICE_TOKEN; NULLDEVICE_URL defaults to http://127.0.0.1:8080):
   nulldevice create [platform] [ttl]    start a device, print its id (default: linux)
   nulldevice ls                         list devices
   nulldevice exec <id> -- <command...>  run a command, pass through its output and exit code
   nulldevice push <id> <local> <path>   copy a local file to the device
   nulldevice pull <id> <path> <local>   copy a file from the device ("-" for stdout)
+  nulldevice extend <id> <seconds>      give a device more time
   nulldevice destroy <id>               destroy a device
   nulldevice balance                    show your account, balance and prices
   nulldevice mcp                        serve the Model Context Protocol on stdin/stdout
@@ -72,7 +73,7 @@ func main() {
 	defer stop()
 	code, err := run(ctx, os.Args[1], os.Args[2:])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "nulldevice:", err)
+		fmt.Fprintln(os.Stderr, "nulldevice:", clean(err.Error()))
 		if code == 0 {
 			code = 1
 		}
@@ -100,9 +101,9 @@ func envInt(key string, def int) (int, error) {
 }
 
 func newClient() (*client.Client, error) {
-	u, t := os.Getenv("NULLDEVICE_URL"), os.Getenv("NULLDEVICE_TOKEN")
-	if u == "" || t == "" {
-		return nil, errors.New("set NULLDEVICE_URL and NULLDEVICE_TOKEN")
+	u, t := env("NULLDEVICE_URL", "http://127.0.0.1:8080"), os.Getenv("NULLDEVICE_TOKEN")
+	if t == "" {
+		return nil, errors.New("set NULLDEVICE_TOKEN (and NULLDEVICE_URL if the server is not on http://127.0.0.1:8080)")
 	}
 	return client.New(u, t), nil
 }
@@ -151,14 +152,14 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 			return 1, err
 		}
 		for _, d := range ds {
-			fmt.Printf("%s\t%s\texpires in %s\n", d.ID, d.Platform, time.Until(d.ExpiresAt).Round(time.Second))
+			fmt.Printf("%s\t%s\texpires in %s\n", clean(d.ID), clean(d.Platform), time.Until(d.ExpiresAt).Round(time.Second))
 		}
 		return 0, nil
 	case "exec":
 		if len(args) < 3 || args[1] != "--" {
 			return 2, errors.New("usage: nulldevice exec <id> -- <command...>")
 		}
-		r, err := c.Exec(ctx, args[0], args[2:], "", 0)
+		r, err := c.Exec(ctx, args[0], args[2:], client.ExecOptions{})
 		if err != nil {
 			return 1, err
 		}
@@ -200,6 +201,20 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 			return 1, err
 		}
 		return 0, os.Rename(f.Name(), args[2])
+	case "extend":
+		if err := need(2, "extend <id> <seconds>"); err != nil {
+			return 2, err
+		}
+		secs, err := strconv.Atoi(args[1])
+		if err != nil {
+			return 2, errors.New("seconds must be a number")
+		}
+		d, err := c.Extend(ctx, args[0], secs)
+		if err != nil {
+			return 1, err
+		}
+		fmt.Printf("expires in %s\n", time.Until(d.ExpiresAt).Round(time.Second))
+		return 0, nil
 	case "destroy":
 		if err := need(1, "destroy <id>"); err != nil {
 			return 2, err
@@ -227,22 +242,35 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if defTTL > maxTTL {
+		return errors.New("NULLDEVICE_DEFAULT_TTL must not be larger than NULLDEVICE_MAX_TTL")
+	}
 	var allowed []string
 	if v := os.Getenv("NULLDEVICE_ALLOWED_IMAGES"); v != "" {
 		allowed = strings.Split(v, ",")
 	}
+	dataDir := env("NULLDEVICE_DATA_DIR", "./nulldevice-data")
 	linux := docker.New(docker.Config{
+		Instance:      instanceName(dataDir),
 		DefaultImage:  os.Getenv("NULLDEVICE_LINUX_IMAGE"),
 		AllowedImages: allowed,
 		Network:       os.Getenv("NULLDEVICE_DEVICE_NETWORK"),
 		Disk:          os.Getenv("NULLDEVICE_DEVICE_DISK"),
 	})
 	// Accounts, the ledger and the audit log live in plain files here.
-	store, err := accounts.Open(env("NULLDEVICE_DATA_DIR", "./nulldevice-data"))
+	store, err := accounts.Open(dataDir)
 	if err != nil {
 		return err
 	}
+	defer store.Close()
 	adminToken := os.Getenv("NULLDEVICE_ADMIN_TOKEN")
+	// Generated customer tokens are long and random; tokens chosen by a
+	// person must not be guessable either.
+	for _, name := range []string{"NULLDEVICE_TOKEN", "NULLDEVICE_ADMIN_TOKEN"} {
+		if v := os.Getenv(name); v != "" && len(v) < 24 {
+			return fmt.Errorf("%s must be at least 24 characters; try: openssl rand -hex 24", name)
+		}
+	}
 	// The simple way to run it for yourself: one token, one account.
 	if t := os.Getenv("NULLDEVICE_TOKEN"); t != "" {
 		if t == adminToken {
@@ -279,7 +307,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	addr := env("NULLDEVICE_LISTEN", "127.0.0.1:8080")
-	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.Sweep(ctx)
 	s.Reconcile(time.Now())
 	go s.Run(ctx)
@@ -291,18 +319,20 @@ func serve(ctx context.Context) error {
 		return err
 	case <-ctx.Done():
 	}
+	// Devices first: that also ends the commands running on them, so the
+	// HTTP server then has nothing left to wait for.
 	log.Print("shutting down: destroying all devices")
-	sctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	s.DestroyAll()
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	hs.Shutdown(sctx)
-	s.DestroyAll()
 	return nil
 }
 
 func adminCmd(ctx context.Context, args []string) (int, error) {
-	u, t := os.Getenv("NULLDEVICE_URL"), os.Getenv("NULLDEVICE_ADMIN_TOKEN")
-	if u == "" || t == "" {
-		return 2, errors.New("set NULLDEVICE_URL and NULLDEVICE_ADMIN_TOKEN")
+	u, t := env("NULLDEVICE_URL", "http://127.0.0.1:8080"), os.Getenv("NULLDEVICE_ADMIN_TOKEN")
+	if t == "" {
+		return 2, errors.New("set NULLDEVICE_ADMIN_TOKEN")
 	}
 	c := client.New(u, t)
 	if len(args) == 0 {
@@ -330,4 +360,31 @@ func adminCmd(ctx context.Context, args []string) (int, error) {
 		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+url.PathEscape(args[1])+"/"+args[0], map[string]any{}, os.Stdout)
 	}
 	return 2, errors.New("usage: nulldevice admin <accounts|account-create|credit|disable|enable|rotate-token> ...")
+}
+
+// instanceName gives this installation a stable name, kept in the data
+// directory. Devices are labelled with it, so two control planes on one
+// Docker daemon never clean up each other's devices.
+func instanceName(dataDir string) string {
+	p := filepath.Join(dataDir, "instance")
+	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		return strings.TrimSpace(string(b))
+	}
+	name := fmt.Sprintf("nd-%d-%d", time.Now().UnixNano(), os.Getpid())
+	if err := os.MkdirAll(dataDir, 0o700); err == nil {
+		os.WriteFile(p, []byte(name+"\n"), 0o600)
+	}
+	return name
+}
+
+// clean removes control characters from text that came from a server, so
+// it cannot drive the terminal. Device output printed by exec is left as
+// it is: that is the program's own output.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\t' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
 }

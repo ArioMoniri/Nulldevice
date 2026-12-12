@@ -188,3 +188,48 @@ func TestSecondProcessIsRefused(t *testing.T) {
 		t.Skip("no file locking on this platform")
 	}
 }
+
+func TestRepeatedLedgerLineCountsOnce(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, _, _ := s.Create("frank", 1)
+	s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 100, Ref: "o1"})
+	// A write that reached the disk but was reported as failed gets
+	// written again by the retry: the same line is then there twice.
+	raw, _ := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
+	os.WriteFile(filepath.Join(dir, "ledger.jsonl"), append(raw, raw...), 0o600)
+	if b := open(t, dir).Balance(a.ID); b != 100 {
+		t.Errorf("a repeated line was counted twice: %d", b)
+	}
+}
+
+func TestLedgerForUnknownAccountRefusesToStart(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, _, _ := s.Create("gina", 1)
+	s.Post(Entry{Account: a.ID, Kind: "topup", Amount: 100, Ref: "o1"})
+	s.Close()
+	delete(opened, dir)
+	os.Remove(filepath.Join(dir, "accounts.json"))
+	if _, err := Open(dir); err == nil {
+		t.Error("credit belonging to a missing account was silently orphaned")
+	}
+}
+
+func TestAdminDisableOfTheEnvironmentAccountSticks(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	a, _ := s.Ensure("default", "env-token-1", 2)
+	s.SetDisabled(a.ID, true)
+	s = open(t, dir)
+	s.Ensure("default", "env-token-1", 2) // what every start does
+	if _, ok := s.Authenticate("env-token-1"); ok {
+		t.Error("a restart undid the operator's disable")
+	}
+	// Removing the variable and enabling again must not revive the old token.
+	s.DisableManaged()
+	s.SetDisabled(a.ID, false)
+	if _, ok := s.Authenticate("env-token-1"); ok {
+		t.Error("the removed environment token works again after enable")
+	}
+}
