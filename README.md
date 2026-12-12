@@ -13,8 +13,8 @@ server and one prepaid balance cover five platforms:
 | Linux | Built first |
 | Windows | |
 | Android emulator | |
-| iOS Simulator | Runs on Apple hardware |
-| macOS | Runs on Apple hardware |
+| iOS Simulator | Runs on Apple hardware; reserved by the day (Apple's licence) |
+| macOS | Runs on Apple hardware; reserved by the day (Apple's licence) |
 
 ## Status
 
@@ -91,6 +91,7 @@ code, not a fork of it.
 | `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
 | `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
 | `docs/security.md` | What a security review found, what is fixed, and the gates before strangers are let in |
+| `docs/legal.md` | Licence and compliance constraints (research, not legal advice) |
 | `docs/billing-polar.md` | Payments design (not built yet) |
 | `assets/` | The header animation, as SVG and as Lottie |
 

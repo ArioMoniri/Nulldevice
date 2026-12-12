@@ -11,6 +11,7 @@ go build -o "$bin" ./cmd/nulldevice
 export NULLDEVICE_TOKEN="e2e-$RANDOM$RANDOM"
 export NULLDEVICE_LISTEN="127.0.0.1:${NULLDEVICE_E2E_PORT:-8099}"
 export NULLDEVICE_URL="http://$NULLDEVICE_LISTEN"
+export NULLDEVICE_DATA_DIR="$tmp/data"
 export NO_PROXY="127.0.0.1,localhost" no_proxy="127.0.0.1,localhost"
 
 "$bin" serve > "$tmp/serve.log" 2>&1 &

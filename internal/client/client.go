@@ -114,3 +114,19 @@ func (c *Client) Destroy(ctx context.Context, id string) error {
 	}
 	return err
 }
+
+// Raw calls any route and copies the JSON answer to w. The CLI uses it
+// for account and operator commands.
+func (c *Client) Raw(ctx context.Context, method, path string, body any, w io.Writer) error {
+	var r io.Reader
+	if body != nil {
+		r = jsonBody(body)
+	}
+	resp, err := c.do(ctx, method, path, r, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(w, resp.Body)
+	return err
+}

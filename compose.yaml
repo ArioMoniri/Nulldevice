@@ -12,6 +12,9 @@ services:
     build: .
     environment:
       NULLDEVICE_TOKEN: ${NULLDEVICE_TOKEN:?set NULLDEVICE_TOKEN to a long random value}
+      NULLDEVICE_ADMIN_TOKEN: ${NULLDEVICE_ADMIN_TOKEN:-}
+      NULLDEVICE_PRICE_LINUX: ${NULLDEVICE_PRICE_LINUX:-}
+      NULLDEVICE_DATA_DIR: /data
       NULLDEVICE_LINUX_IMAGE: ${NULLDEVICE_LINUX_IMAGE:-debian:stable-slim}
       NULLDEVICE_MAX_DEVICES: ${NULLDEVICE_MAX_DEVICES:-10}
       NULLDEVICE_DEVICE_NETWORK: ${NULLDEVICE_DEVICE_NETWORK:-bridge}
@@ -20,5 +23,9 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - nulldevice-data:/data
     restart: unless-stopped
     stop_grace_period: 30s
+
+volumes:
+  nulldevice-data:

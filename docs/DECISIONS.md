@@ -2,6 +2,47 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: One machine serves one customer at a time, on every platform
+The owner's rule: two customers are never on the same Linux, Windows,
+Android or Mac machine at the same time. A hosted device is its own
+virtual machine or its own physical host; a machine goes to the next
+customer only after it has been destroyed or wiped. The driver contract
+now carries the customer (`Spec.Tenant`) so a driver can enforce it. The
+Docker driver puts devices of one installation on one machine and is
+therefore for self-hosting only. This replaces the earlier idea of two
+customers' virtual machines sharing one Mac.
+
+## 2026-12-12: macOS and iOS Simulator are sold by the reserved day, not the minute
+Apple's macOS licence allows leasing a Mac to a third party only for at
+least 24 consecutive hours, with that customer in sole control, for
+development, build and test work, after notifying Apple. So a customer
+reserves one whole Mac for a day or more and runs as many sessions as they
+like inside it. Per-minute macOS rental to changing customers is off the
+table unless Apple agrees in writing. Details and open questions are in
+`docs/legal.md`. This is research, not legal advice.
+
+## 2026-12-12: Windows is Windows Server, Android is AOSP
+Desktop Windows cannot be rented to third parties on AWS; the compliant
+route is Windows Server instances with the licence included, one customer
+per instance, agent access over SSH or our own agent, not Remote Desktop.
+Android devices use AOSP images without Google's apps.
+
+## 2026-12-12: Accounts, a ledger and an audit log, in plain files
+Each customer has an account with its own token (only the hash is stored),
+its own device limit, and sees only its own devices; someone else's device
+answers like one that does not exist. An operator token, separate from
+customer tokens, creates accounts, adds credit and can disable a customer,
+which destroys their devices at once. Charging is optional: with no price
+set, everything is free and balances are unused, so self-hosting needs no
+payments. With a price, the whole lifetime is paid when a device starts
+and unused whole minutes come back when it ends, so a balance cannot go
+below zero. The ledger only ever grows, and the same event recorded twice
+counts once, which is what the payments webhook needs later. If the
+control plane crashes, running devices are not refunded; that favours the
+operator and is accepted for now. Accounts, ledger and audit log are files
+in one directory: no database to run. The audit log records the program
+name of each command, not its arguments, because arguments carry secrets.
+
 ## 2026-12-12: Security review, and gates before strangers
 An independent review found twelve problems in the Linux code and set out
 what multi-customer use needs. Seven were fixed with tests (leaked

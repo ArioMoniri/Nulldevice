@@ -23,6 +23,10 @@ type Spec struct {
 	// the device to end by itself shortly after, so that a crashed control
 	// plane cannot leave it running. Zero means no self-destruct.
 	TTL time.Duration
+	// Tenant names the customer the device is for. A driver that places
+	// devices on shared hosts must never put two tenants on one host at
+	// the same time: one host serves one customer until it has been wiped.
+	Tenant string
 }
 
 // ExecRequest is one command to run on a device.

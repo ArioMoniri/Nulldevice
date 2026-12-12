@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver/docker"
+	"github.com/ArioMoniri/Nulldevice/internal/accounts"
 	"github.com/ArioMoniri/Nulldevice/internal/client"
 	"github.com/ArioMoniri/Nulldevice/internal/mcp"
 	"github.com/ArioMoniri/Nulldevice/internal/server"
@@ -34,10 +35,21 @@ Client (needs NULLDEVICE_URL and NULLDEVICE_TOKEN):
   nulldevice push <id> <local> <path>   copy a local file to the device
   nulldevice pull <id> <path> <local>   copy a file from the device ("-" for stdout)
   nulldevice destroy <id>               destroy a device
+  nulldevice balance                    show your account, balance and prices
   nulldevice mcp                        serve the Model Context Protocol on stdin/stdout
 
+Operator (needs NULLDEVICE_URL and NULLDEVICE_ADMIN_TOKEN):
+  nulldevice admin accounts                         list accounts and balances
+  nulldevice admin account-create <name> [devices]  create an account, print its token once
+  nulldevice admin credit <account> <amount> <ref>  add credit (negative takes it back); ref makes it repeat-safe
+  nulldevice admin disable|enable <account>         stop or restore a customer (disable destroys their devices)
+  nulldevice admin rotate-token <account>           replace a customer's token
+
 Server settings (environment):
-  NULLDEVICE_TOKEN            required; clients send it as a bearer token
+  NULLDEVICE_TOKEN            one-user mode: the single account's bearer token
+  NULLDEVICE_ADMIN_TOKEN      multi-user mode: lets the operator create accounts and add credit
+  NULLDEVICE_DATA_DIR         accounts, ledger and audit log (default ./nulldevice-data)
+  NULLDEVICE_PRICE_LINUX      credit units per started minute; unset means free (no balances)
   NULLDEVICE_LISTEN           default 127.0.0.1:8080
   NULLDEVICE_LINUX_IMAGE      default debian:stable-slim
   NULLDEVICE_ALLOWED_IMAGES   comma-separated extra images clients may ask for
@@ -100,6 +112,9 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0, nil
+	}
+	if cmd == "admin" {
+		return adminCmd(ctx, args)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -180,6 +195,8 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 			return 2, err
 		}
 		return 0, c.Destroy(ctx, args[0])
+	case "balance":
+		return 0, c.Raw(ctx, "GET", "/v1/account", nil, os.Stdout)
 	case "mcp":
 		return 0, mcp.Serve(ctx, c, os.Stdin, os.Stdout)
 	}
@@ -209,8 +226,32 @@ func serve(ctx context.Context) error {
 		Network:       os.Getenv("NULLDEVICE_DEVICE_NETWORK"),
 		Disk:          os.Getenv("NULLDEVICE_DEVICE_DISK"),
 	})
+	// Accounts, the ledger and the audit log live in plain files here.
+	store, err := accounts.Open(env("NULLDEVICE_DATA_DIR", "./nulldevice-data"))
+	if err != nil {
+		return err
+	}
+	adminToken := os.Getenv("NULLDEVICE_ADMIN_TOKEN")
+	// The simple way to run it for yourself: one token, one account.
+	if t := os.Getenv("NULLDEVICE_TOKEN"); t != "" {
+		if _, err := store.Ensure("default", t, maxDev); err != nil {
+			return err
+		}
+	} else if adminToken == "" {
+		return errors.New("set NULLDEVICE_TOKEN (one user) or NULLDEVICE_ADMIN_TOKEN (to create accounts)")
+	}
+	prices := map[string]int64{}
+	if v := os.Getenv("NULLDEVICE_PRICE_LINUX"); v != "" {
+		p, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || p < 0 {
+			return errors.New("NULLDEVICE_PRICE_LINUX must be a number of credit units per minute")
+		}
+		prices["linux"] = p
+	}
 	s, err := server.New(server.Config{
-		Token:      os.Getenv("NULLDEVICE_TOKEN"),
+		Store:      store,
+		AdminToken: adminToken,
+		Prices:     prices,
 		MaxDevices: maxDev,
 		DefaultTTL: time.Duration(defTTL) * time.Second,
 		MaxTTL:     time.Duration(maxTTL) * time.Second,
@@ -238,4 +279,37 @@ func serve(ctx context.Context) error {
 	hs.Shutdown(sctx)
 	s.DestroyAll()
 	return nil
+}
+
+func adminCmd(ctx context.Context, args []string) (int, error) {
+	u, t := os.Getenv("NULLDEVICE_URL"), os.Getenv("NULLDEVICE_ADMIN_TOKEN")
+	if u == "" || t == "" {
+		return 2, errors.New("set NULLDEVICE_URL and NULLDEVICE_ADMIN_TOKEN")
+	}
+	c := client.New(u, t)
+	if len(args) == 0 {
+		return 2, errors.New("usage: nulldevice admin <accounts|account-create|credit|disable|enable|rotate-token> ...")
+	}
+	switch {
+	case args[0] == "accounts":
+		return 0, c.Raw(ctx, "GET", "/v1/admin/accounts", nil, os.Stdout)
+	case args[0] == "account-create" && len(args) >= 2:
+		n := 2
+		if len(args) > 2 {
+			var err error
+			if n, err = strconv.Atoi(args[2]); err != nil {
+				return 2, errors.New("devices must be a number")
+			}
+		}
+		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts", map[string]any{"name": args[1], "max_devices": n}, os.Stdout)
+	case args[0] == "credit" && len(args) == 4:
+		amount, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return 2, errors.New("amount must be a whole number of credit units")
+		}
+		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+args[1]+"/credit", map[string]any{"amount": amount, "ref": args[3]}, os.Stdout)
+	case (args[0] == "disable" || args[0] == "enable" || args[0] == "rotate-token") && len(args) == 2:
+		return 0, c.Raw(ctx, "POST", "/v1/admin/accounts/"+args[1]+"/"+args[0], map[string]any{}, os.Stdout)
+	}
+	return 2, errors.New("usage: nulldevice admin <accounts|account-create|credit|disable|enable|rotate-token> ...")
 }

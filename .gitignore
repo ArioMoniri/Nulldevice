@@ -5,3 +5,4 @@
 !*.tfvars.example
 backend_override.tf
 *.tfplan
+nulldevice-data/

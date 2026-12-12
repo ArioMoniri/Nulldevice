@@ -10,14 +10,27 @@ import (
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver/fake"
+	"github.com/ArioMoniri/Nulldevice/internal/accounts"
 	"github.com/ArioMoniri/Nulldevice/internal/client"
 	"github.com/ArioMoniri/Nulldevice/internal/server"
 )
 
+func store(t *testing.T) *accounts.Store {
+	t.Helper()
+	st, err := accounts.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Ensure("default", "tok", 2); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
 // talk sends newline-delimited JSON-RPC messages and returns the replies.
 func talk(t *testing.T, lines ...string) []map[string]any {
 	t.Helper()
-	s, err := server.New(server.Config{Token: "tok", MaxDevices: 2, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 16, MaxFile: 1 << 16}, fake.New())
+	s, err := server.New(server.Config{Store: store(t), MaxDevices: 2, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 16, MaxFile: 1 << 16}, fake.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +125,7 @@ func TestToolsDriveADevice(t *testing.T) {
 }
 
 func TestFullSessionThroughTools(t *testing.T) {
-	s, _ := server.New(server.Config{Token: "tok", MaxDevices: 2, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 16, MaxFile: 1 << 16}, fake.New())
+	s, _ := server.New(server.Config{Store: store(t), MaxDevices: 2, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 16, MaxFile: 1 << 16}, fake.New())
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 	c := client.New(ts.URL, "tok")

@@ -12,13 +12,13 @@ agents on their own machine. It is not yet safe to rent to strangers.**
 
 | # | Problem | State |
 |---|---|---|
-| 1 | One shared token: whoever holds it can list, enter and destroy every device | Open. Needs accounts (Phase 2) |
+| 1 | One shared token: whoever holds it can list, enter and destroy every device | Fixed: an account and token per customer, every route checks ownership, with tests |
 | 2 | Devices are containers sharing the host's kernel, started through the Docker socket | Reduced: all capabilities dropped except six. Open for strangers: needs virtual machines |
 | 3 | A device could fill the host's disk, or use swap past its memory limit | Swap fixed. Disk limit available (`NULLDEVICE_DEVICE_DISK`) but off by default, because it needs a storage driver with quotas |
 | 4 | A caller who hung up during create could leave a container nobody tracked | Fixed, with a test |
 | 5 | A crash of the control plane, or a failed delete, left containers running for ever | Fixed: each device ends by itself after its lifetime, leftovers are swept at start, failed deletes are retried |
 | 6 | Devices can reach each other, the host's network and the cloud metadata address | Open by default. Set `NULLDEVICE_DEVICE_NETWORK` to an isolated network; on a cloud machine also block 169.254.0.0/16 and private ranges for containers and require IMDSv2 with hop limit 1 |
-| 7 | No rate limits; idle connections were held for ever | Idle timeout fixed. Per-account limits come with accounts |
+| 7 | No rate limits; idle connections were held for ever | Idle timeout, a device limit per account and four commands at once per device. Request-rate limits still open |
 | 8 | A device could present an endless file and fill the caller's disk on download | Fixed: downloads are capped like uploads |
 | 9 | Error text written by programs inside the device was passed on as if the server said it | Fixed for file operations. Command output is, by nature, device text; the MCP tool descriptions now say to treat it as data |
 | 10 | A device could print a Docker-looking error and make its own result disappear | Fixed: the server asks Docker, it does not read the text |
@@ -33,10 +33,11 @@ output and upload size, fork bombs bounded by the process limit.
 
 In order. Each is a gate, not a wish.
 
-1. **Accounts.** A token per customer, stored hashed; every route checks
-   the device belongs to the caller; limits per customer on devices,
-   parallel commands, minutes and outbound traffic; an audit log that
-   cannot be edited.
+1. **Accounts.** Done in the open-source core: a token per customer,
+   stored hashed; every route checks the device belongs to the caller; a
+   device limit per customer; an audit log. Still needed: limits on request
+   rate and outbound traffic, and an audit log that cannot be edited by
+   whoever runs the server.
 2. **A virtual machine per device, never a container.** No cloud
    credentials reachable from inside: no instance role, metadata service
    off or IMDSv2 with hop limit 1, a firewall group per device that allows
@@ -63,26 +64,25 @@ What AWS documents about its Mac hosts (read 2026-12-12):
   but AWS does not say that it clears the internal disk or NVRAM, so it
   must be assumed that it does not.
 
-A scrub of hours between customers is unusable for sessions of minutes, so
-the customer must never get the Mac itself:
+Two rules follow. First, ours: **one machine serves one customer at a
+time**, on every platform. Second, Apple's licence (see `legal.md`): a Mac
+may be leased only for at least 24 hours to one customer who has sole
+control of it. Together:
 
-1. **Each session gets a fresh macOS virtual machine** on the host, cloned
-   from a clean image and deleted when the session ends. The host stays
-   under our control only. Apple's licence is reported to allow two macOS
-   virtual machines per Mac (we have not read the current licence text;
-   this must be checked before launch).
-2. **The iOS Simulator is not a wall.** It runs as ordinary processes of
-   the logged-in user. It therefore runs inside the customer's own virtual
-   machine; two customers never share one macOS user.
-3. **Host hygiene.** Replace the root volume on a schedule; do the full
-   stop and scrub before a host is released and after anything suspicious.
-   A host whose clean-up cannot be confirmed is taken out of service.
+1. **A customer reserves a whole Mac for a day or more.** Nobody else is
+   on it during that time, in a virtual machine or otherwise.
+2. **Between customers the Mac is wiped** by AWS's stop-and-scrub, and is
+   not handed on until that has finished. A host whose wipe cannot be
+   confirmed is taken out of service.
+3. **The iOS Simulator is not a wall** (it runs as ordinary processes of
+   the logged-in user), which is one more reason two customers never share
+   a Mac.
 4. **System Integrity Protection stays on.** Customers cannot ask for it
    to be changed.
-5. **No Apple ID, no iCloud, no keychain that outlives a session.**
-   Signing keys are handed in per session and die with the virtual machine.
-6. **Network.** The virtual machine cannot reach the host, other virtual
-   machines, or the metadata address.
+5. **No Apple ID of ours, no keychain that outlives a reservation.**
+   Customers sign with their own account.
+6. **Network.** The Mac cannot reach other customers' machines, our
+   control plane's private side, or the metadata address.
 
 Other platforms:
 - **Windows:** a fresh image per session; no remote desktop open to the

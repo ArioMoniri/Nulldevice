@@ -1,5 +1,6 @@
 // Package server is the control plane: an HTTP API that hands out
-// short-lived devices and destroys them when their time is up.
+// short-lived devices to accounts, keeps each account's devices to itself,
+// charges for them, and destroys them when their time is up.
 package server
 
 import (
@@ -20,16 +21,19 @@ import (
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver"
+	"github.com/ArioMoniri/Nulldevice/internal/accounts"
 )
 
 // Config holds the limits of one control plane.
 type Config struct {
-	Token      string        // bearer token every API call must carry
-	MaxDevices int           // devices alive at once
-	DefaultTTL time.Duration // lifetime when the client names none
-	MaxTTL     time.Duration // longest lifetime a client may ask for
-	MaxOutput  int           // cap on stdout and on stderr of one command
-	MaxFile    int64         // cap on one uploaded file
+	Store      *accounts.Store  // who may call, and their balances
+	AdminToken string           // bearer token for /v1/admin; empty turns those routes off
+	Prices     map[string]int64 // credit units per started minute, by platform; missing or 0 is free
+	MaxDevices int              // devices alive at once, all accounts together
+	DefaultTTL time.Duration    // lifetime when the client names none
+	MaxTTL     time.Duration    // longest lifetime a client may ask for
+	MaxOutput  int              // cap on stdout and on stderr of one command
+	MaxFile    int64            // cap on one uploaded or downloaded file
 }
 
 // Device is the public view of a device.
@@ -43,8 +47,12 @@ type Device struct {
 
 type device struct {
 	Device
-	handle string
-	drv    driver.Driver
+	handle  string
+	drv     driver.Driver
+	owner   string
+	price   int64         // per minute, fixed when the device was created
+	minutes int64         // minutes paid up front
+	execs   chan struct{} // limits commands running at once on this device
 }
 
 // ExecResponse is the result of one command.
@@ -57,22 +65,23 @@ type ExecResponse struct {
 }
 
 type Server struct {
-	cfg     Config
-	drivers map[string]driver.Driver
-	mu      sync.Mutex
-	devices map[string]*device
-	pending int       // creations in flight, counted against MaxDevices
-	doomed  []*device // destroy failed; retried on every reap
+	cfg       Config
+	drivers   map[string]driver.Driver
+	mu        sync.Mutex
+	devices   map[string]*device
+	pending   int            // creations in flight, counted against MaxDevices
+	pendingBy map[string]int // the same, per account
+	doomed    []*device      // destroy failed; retried on every reap
 }
 
 func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
-	if cfg.Token == "" {
-		return nil, errors.New("a token is required: the API never runs without authentication")
+	if cfg.Store == nil {
+		return nil, errors.New("an account store is required: the API never runs without authentication")
 	}
 	if len(drivers) == 0 {
 		return nil, errors.New("at least one driver is required")
 	}
-	s := &Server{cfg: cfg, drivers: map[string]driver.Driver{}, devices: map[string]*device{}}
+	s := &Server{cfg: cfg, drivers: map[string]driver.Driver{}, devices: map[string]*device{}, pendingBy: map[string]int{}}
 	for _, d := range drivers {
 		s.drivers[d.Platform()] = d
 	}
@@ -82,6 +91,7 @@ func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	mux.HandleFunc("GET /v1/account", s.auth(s.handleAccount))
 	mux.HandleFunc("POST /v1/devices", s.auth(s.handleCreate))
 	mux.HandleFunc("GET /v1/devices", s.auth(s.handleList))
 	mux.HandleFunc("GET /v1/devices/{id}", s.auth(s.withDevice(s.handleGet)))
@@ -89,31 +99,75 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/devices/{id}/exec", s.auth(s.withDevice(s.handleExec)))
 	mux.HandleFunc("PUT /v1/devices/{id}/files", s.auth(s.withDevice(s.handlePutFile)))
 	mux.HandleFunc("GET /v1/devices/{id}/files", s.auth(s.withDevice(s.handleGetFile)))
+	mux.HandleFunc("POST /v1/admin/accounts", s.admin(s.handleAdminCreate))
+	mux.HandleFunc("GET /v1/admin/accounts", s.admin(s.handleAdminList))
+	mux.HandleFunc("POST /v1/admin/accounts/{id}/credit", s.admin(s.handleAdminCredit))
+	mux.HandleFunc("POST /v1/admin/accounts/{id}/disable", s.admin(s.handleAdminDisable))
+	mux.HandleFunc("POST /v1/admin/accounts/{id}/enable", s.admin(s.handleAdminEnable))
+	mux.HandleFunc("POST /v1/admin/accounts/{id}/rotate-token", s.admin(s.handleAdminRotate))
 	return mux
 }
 
+type ctxKey struct{}
+
+func caller(r *http.Request) accounts.Account {
+	a, _ := r.Context().Value(ctxKey{}).(accounts.Account)
+	return a
+}
+
+func bearer(r *http.Request) string {
+	t, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return t
+}
+
+// auth admits a customer and puts their account on the request.
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.Token)) != 1 {
+		acct, ok := s.cfg.Store.Authenticate(bearer(r))
+		if !ok {
 			fail(w, http.StatusUnauthorized, "missing or wrong bearer token")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, acct)))
+	}
+}
+
+// admin admits the operator. The admin token is not a customer token and
+// customer tokens are not admin tokens.
+func (s *Server) admin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.AdminToken == "" || subtle.ConstantTimeCompare([]byte(bearer(r)), []byte(s.cfg.AdminToken)) != 1 {
+			fail(w, http.StatusUnauthorized, "missing or wrong admin token")
 			return
 		}
 		next(w, r)
 	}
 }
 
+// withDevice finds the device and checks it belongs to the caller. Someone
+// else's device answers exactly like one that does not exist.
 func (s *Server) withDevice(next func(http.ResponseWriter, *http.Request, *device)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		d, ok := s.devices[r.PathValue("id")]
 		s.mu.Unlock()
-		if !ok || !time.Now().Before(d.ExpiresAt) {
+		if !ok || d.owner != caller(r).ID || !time.Now().Before(d.ExpiresAt) {
 			fail(w, http.StatusNotFound, "no such device")
 			return
 		}
 		next(w, r, d)
 	}
+}
+
+// owned counts an account's devices. The caller holds s.mu.
+func (s *Server) owned(account string) int {
+	n := 0
+	for _, d := range s.devices {
+		if d.owner == account {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
@@ -140,39 +194,80 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	acct := caller(r)
 	s.mu.Lock()
-	if len(s.devices)+s.pending >= s.cfg.MaxDevices {
+	switch {
+	case len(s.devices)+s.pending >= s.cfg.MaxDevices:
 		s.mu.Unlock()
-		fail(w, http.StatusTooManyRequests, "device limit reached; destroy one first")
+		fail(w, http.StatusTooManyRequests, "the service is at capacity; try again shortly")
+		return
+	case s.owned(acct.ID)+s.pendingBy[acct.ID] >= acct.MaxDevices:
+		s.mu.Unlock()
+		fail(w, http.StatusTooManyRequests, "your device limit is reached; destroy one first")
 		return
 	}
 	s.pending++
+	s.pendingBy[acct.ID]++
 	s.mu.Unlock()
-
-	handle, err := drv.Create(r.Context(), driver.Spec{Image: req.Image, TTL: ttl})
-	s.mu.Lock()
-	s.pending--
-	if err != nil {
+	release := func() {
+		s.mu.Lock()
+		s.pending--
+		s.pendingBy[acct.ID]--
 		s.mu.Unlock()
+	}
+
+	// The whole lifetime is paid up front, so a balance can never go
+	// below zero; unused whole minutes come back when the device ends.
+	id := newID()
+	price := s.cfg.Prices[req.Platform]
+	minutes := int64((ttl + time.Minute - 1) / time.Minute)
+	if price > 0 {
+		err := s.cfg.Store.Post(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform})
+		if err != nil {
+			release()
+			if errors.Is(err, accounts.ErrInsufficient) {
+				fail(w, http.StatusPaymentRequired, fmt.Sprintf("not enough credit: %d minute(s) of %s cost %d", minutes, req.Platform, price*minutes))
+				return
+			}
+			log.Printf("ledger: %v", err)
+			fail(w, http.StatusInternalServerError, "the charge could not be recorded")
+			return
+		}
+	}
+
+	handle, err := drv.Create(r.Context(), driver.Spec{Image: req.Image, TTL: ttl, Tenant: acct.ID})
+	if err != nil {
+		release()
+		if price > 0 {
+			s.refund(acct.ID, id, price*minutes, "device did not start")
+		}
 		// The detail may describe the host; it goes to the log only.
 		log.Printf("create %s (image %q): %v", req.Platform, req.Image, err)
+		s.cfg.Store.Audit(acct.ID, "device.create", id, "failed")
 		fail(w, http.StatusBadGateway, "the device could not be started")
 		return
 	}
 	now := time.Now().UTC()
-	d := &device{handle: handle, drv: drv, Device: Device{
-		ID: newID(), Platform: req.Platform, Image: req.Image, CreatedAt: now, ExpiresAt: now.Add(ttl),
+	d := &device{handle: handle, drv: drv, owner: acct.ID, price: price, minutes: minutes, execs: make(chan struct{}, 4), Device: Device{
+		ID: id, Platform: req.Platform, Image: req.Image, CreatedAt: now, ExpiresAt: now.Add(ttl),
 	}}
+	s.mu.Lock()
+	s.pending--
+	s.pendingBy[acct.ID]--
 	s.devices[d.ID] = d
 	s.mu.Unlock()
+	s.cfg.Store.Audit(acct.ID, "device.create", id, req.Platform)
 	writeJSON(w, http.StatusCreated, d.Device)
 }
 
-func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	me := caller(r).ID
 	s.mu.Lock()
 	out := make([]Device, 0, len(s.devices))
 	for _, d := range s.devices {
-		out = append(out, d.Device)
+		if d.owner == me {
+			out = append(out, d.Device)
+		}
 	}
 	s.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
@@ -202,6 +297,15 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 		fail(w, http.StatusBadRequest, `command must be a non-empty list, for example ["sh","-c","uname -a"]`)
 		return
 	}
+	select {
+	case d.execs <- struct{}{}:
+		defer func() { <-d.execs }()
+	default:
+		fail(w, http.StatusTooManyRequests, "too many commands are running on this device; wait for one to finish")
+		return
+	}
+	// Only the program name is logged: arguments often carry secrets.
+	s.cfg.Store.Audit(d.owner, "device.exec", d.ID, req.Command[0])
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
 	if left := time.Until(d.ExpiresAt); timeout <= 0 || timeout > left {
 		timeout = left // a command never outlives its device
@@ -230,6 +334,7 @@ func (s *Server) handlePutFile(w http.ResponseWriter, r *http.Request, d *device
 		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file is larger than %d bytes", s.cfg.MaxFile))
 		return
 	}
+	s.cfg.Store.Audit(d.owner, "device.write_file", d.ID, p)
 	body := http.MaxBytesReader(w, r.Body, s.cfg.MaxFile)
 	if err := d.drv.WriteFile(r.Context(), d.handle, p, body); err != nil {
 		var tooBig *http.MaxBytesError
@@ -248,8 +353,7 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 	if !ok {
 		return
 	}
-	// Buffer nothing: but the status line must wait for the first byte, so
-	// that a missing file can still be answered with 404.
+	s.cfg.Store.Audit(d.owner, "device.read_file", d.ID, p)
 	// Read into a bounded buffer first: a device can make any path an
 	// endless file, and the caller must not be handed one.
 	buf := &boundedBuffer{max: s.cfg.MaxFile}
@@ -281,7 +385,126 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Reap destroys every device whose time is up at now.
+func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
+	a := caller(r)
+	prices := s.cfg.Prices
+	if prices == nil {
+		prices = map[string]int64{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": a.ID, "name": a.Name, "max_devices": a.MaxDevices,
+		"balance": s.cfg.Store.Balance(a.ID), "prices_per_minute": prices,
+	})
+}
+
+func publicAccount(a accounts.Account, balance int64) map[string]any {
+	return map[string]any{"id": a.ID, "name": a.Name, "max_devices": a.MaxDevices, "disabled": a.Disabled, "created_at": a.CreatedAt, "balance": balance}
+}
+
+func (s *Server) handleAdminCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name       string `json:"name"`
+		MaxDevices int    `json:"max_devices"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	if req.MaxDevices == 0 {
+		req.MaxDevices = 2
+	}
+	a, token, err := s.cfg.Store.Create(req.Name, req.MaxDevices)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.cfg.Store.Audit(a.ID, "account.create", "", a.Name)
+	// The token is shown this once and cannot be read back.
+	writeJSON(w, http.StatusCreated, map[string]any{"account": publicAccount(a, 0), "token": token})
+}
+
+func (s *Server) handleAdminList(w http.ResponseWriter, _ *http.Request) {
+	out := []map[string]any{}
+	for _, a := range s.cfg.Store.List() {
+		out = append(out, publicAccount(a, s.cfg.Store.Balance(a.ID)))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
+}
+
+// handleAdminCredit adds (or, with a negative amount, takes back) credit.
+// The ref makes it safe to repeat: the same ref is recorded once.
+func (s *Server) handleAdminCredit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Amount int64  `json:"amount"`
+		Ref    string `json:"ref"`
+		Note   string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.Amount == 0 || req.Ref == "" {
+		fail(w, http.StatusBadRequest, "amount (non-zero) and ref are required")
+		return
+	}
+	id := r.PathValue("id")
+	kind := "topup"
+	if req.Amount < 0 {
+		kind = "reversal"
+	}
+	err := s.cfg.Store.Post(accounts.Entry{Account: id, Kind: kind, Amount: req.Amount, Ref: req.Ref, Note: req.Note})
+	switch {
+	case errors.Is(err, accounts.ErrNoAccount):
+		fail(w, http.StatusNotFound, "no such account")
+		return
+	case errors.Is(err, accounts.ErrInsufficient):
+		fail(w, http.StatusConflict, "the balance is lower than the amount to take back")
+		return
+	case err != nil && !errors.Is(err, accounts.ErrDuplicate):
+		fail(w, http.StatusInternalServerError, "the entry could not be recorded")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"balance": s.cfg.Store.Balance(id), "already_recorded": errors.Is(err, accounts.ErrDuplicate)})
+}
+
+// handleAdminDisable is the switch that stops everything of one customer.
+func (s *Server) handleAdminDisable(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.cfg.Store.SetDisabled(id, true); err != nil {
+		fail(w, http.StatusNotFound, "no such account")
+		return
+	}
+	s.cfg.Store.Audit(id, "account.disable", "", "")
+	s.mu.Lock()
+	var theirs []*device
+	for _, d := range s.devices {
+		if d.owner == id {
+			theirs = append(theirs, d)
+		}
+	}
+	s.mu.Unlock()
+	for _, d := range theirs {
+		s.destroy(d)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"disabled": true, "devices_destroyed": len(theirs)})
+}
+
+func (s *Server) handleAdminEnable(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Store.SetDisabled(r.PathValue("id"), false); err != nil {
+		fail(w, http.StatusNotFound, "no such account")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"disabled": false})
+}
+
+func (s *Server) handleAdminRotate(w http.ResponseWriter, r *http.Request) {
+	token, err := s.cfg.Store.RotateToken(r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such account")
+		return
+	}
+	s.cfg.Store.Audit(r.PathValue("id"), "account.rotate_token", "", "")
+	writeJSON(w, http.StatusOK, map[string]any{"token": token})
+}
+
+// Reap destroys every device whose time is up at now, and retries
+// destroys that failed earlier.
 func (s *Server) Reap(now time.Time) {
 	s.mu.Lock()
 	var expired []*device
@@ -332,13 +555,33 @@ func (s *Server) DestroyAll() {
 	wg.Wait()
 }
 
+// destroy ends a device: it leaves the list, unused minutes are refunded,
+// and the driver is asked to remove it.
 func (s *Server) destroy(d *device) {
 	s.mu.Lock()
 	_, present := s.devices[d.ID]
 	delete(s.devices, d.ID)
 	s.mu.Unlock()
-	if present {
-		s.remove(d)
+	if !present {
+		return
+	}
+	if d.price > 0 {
+		used := int64((time.Since(d.CreatedAt) + time.Minute - 1) / time.Minute)
+		if used < 1 {
+			used = 1 // a started minute is charged
+		}
+		if unused := d.minutes - used; unused > 0 {
+			s.refund(d.owner, d.ID, unused*d.price, "unused minutes")
+		}
+	}
+	s.cfg.Store.Audit(d.owner, "device.destroyed", d.ID, "")
+	s.remove(d)
+}
+
+func (s *Server) refund(account, deviceID string, amount int64, note string) {
+	err := s.cfg.Store.Post(accounts.Entry{Account: account, Kind: "refund", Amount: amount, Ref: deviceID, Note: note})
+	if err != nil && !errors.Is(err, accounts.ErrDuplicate) {
+		log.Printf("refund for %s could not be recorded: %v", deviceID, err)
 	}
 }
 

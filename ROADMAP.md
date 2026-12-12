@@ -42,22 +42,30 @@ Done: driver contract, Linux driver on Docker, HTTP API, CLI, MCP server,
 one-command self-hosting with Docker Compose, tests against real containers.
 
 Still to do:
-- Linux devices isolated strongly enough for strangers (virtual machines,
-  not containers) for the hosted service, and the guest agent that goes
-  with them.
-- Accounts and per-account tokens; today there is one shared token.
-- State that survives a restart; today the control plane keeps devices in
-  memory and destroys them all when it stops.
+- Linux devices as virtual machines, one customer per machine, for the
+  hosted service, with the guest agent that goes with them.
+- Device state that survives a restart; today devices are destroyed when
+  the control plane stops.
 - Screen access (screenshots, input) for graphical work.
 - The infrastructure module that deploys this into a self-hoster's cloud.
 
-## Phase 2: prepaid balance
-Ledger with per-minute metering, credit top-ups through the payments
-provider, console. Self-hosters can leave this off.
+## Phase 2: prepaid balance (in progress)
+Done: accounts with their own tokens and limits, strict separation between
+customers, an operator API, an append-only ledger with pay-up-front
+metering by the minute, an audit log. All optional: with no price set,
+nothing is charged.
+
+Still to do: the payments webhook that turns a purchase into credit
+(`docs/billing-polar.md`), the console, request-rate limits, the legal
+documents listed in `docs/legal.md`.
 
 ## Phase 3: the other platforms
-Windows, Android emulator, macOS and iOS Simulator, each as a driver behind
-the same contract.
+Each as a driver behind the same contract, one customer per machine:
+- Windows: Windows Server instances with the licence included.
+- Android emulator: AOSP images, inside the customer's own machine.
+- macOS and iOS Simulator: a whole Mac reserved for at least 24 hours per
+  customer, as Apple's licence requires. Blocked on legal confirmation
+  (`docs/legal.md`).
 
 ## Launch
 All five platforms, hosted service open, self-hosting guide complete.

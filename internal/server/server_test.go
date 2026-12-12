@@ -11,16 +11,25 @@ import (
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver/fake"
+	"github.com/ArioMoniri/Nulldevice/internal/accounts"
 )
 
 const token = "test-token"
+const admin = "admin-token"
 
 func newTest(t *testing.T, mut func(*Config)) (*httptest.Server, *fake.Driver, *Server) {
 	t.Helper()
 	d := fake.New()
-	cfg := Config{Token: token, MaxDevices: 3, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 20, MaxFile: 1 << 20}
+	store, err := accounts.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Store: store, AdminToken: admin, MaxDevices: 3, DefaultTTL: time.Minute, MaxTTL: time.Hour, MaxOutput: 1 << 20, MaxFile: 1 << 20}
 	if mut != nil {
 		mut(&cfg)
+	}
+	if _, err := store.Ensure("default", token, cfg.MaxDevices); err != nil {
+		t.Fatal(err)
 	}
 	s, err := New(cfg, d)
 	if err != nil {
@@ -59,9 +68,9 @@ func create(t *testing.T, ts *httptest.Server, body string) Device {
 	return dev
 }
 
-func TestNewRefusesEmptyToken(t *testing.T) {
+func TestNewRefusesNoAccountStore(t *testing.T) {
 	if _, err := New(Config{}, fake.New()); err == nil {
-		t.Fatal("server started without a token")
+		t.Fatal("server started with no way to authenticate")
 	}
 }
 
@@ -218,5 +227,149 @@ func TestCreateErrorHidesDriverDetail(t *testing.T) {
 	resp, b := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
 	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(b), "secret host detail") {
 		t.Errorf("create error: %d %s", resp.StatusCode, b)
+	}
+}
+
+// adminDo calls an admin route and decodes the JSON answer.
+func adminDo(t *testing.T, ts *httptest.Server, method, path, body string, out any) int {
+	t.Helper()
+	resp, b := do(t, ts, method, path, admin, []byte(body))
+	if out != nil {
+		json.Unmarshal(b, out)
+	}
+	return resp.StatusCode
+}
+
+func newAccount(t *testing.T, ts *httptest.Server, name string) (id, tok string) {
+	t.Helper()
+	var out struct {
+		Account struct{ ID string }
+		Token   string
+	}
+	if code := adminDo(t, ts, "POST", "/v1/admin/accounts", `{"name":"`+name+`","max_devices":2}`, &out); code != 201 || out.Token == "" {
+		t.Fatalf("create account: %d", code)
+	}
+	return out.Account.ID, out.Token
+}
+
+func TestAdminRoutesNeedTheAdminToken(t *testing.T) {
+	ts, _, _ := newTest(t, nil)
+	for _, tok := range []string{"", token, "wrong"} {
+		if resp, _ := do(t, ts, "GET", "/v1/admin/accounts", tok, nil); resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("admin route with token %q: got %d, want 401", tok, resp.StatusCode)
+		}
+	}
+	if resp, _ := do(t, ts, "GET", "/v1/devices", admin, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Error("the admin token must not work as a customer token")
+	}
+}
+
+func TestCustomersCannotSeeOrTouchEachOther(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.MaxDevices = 10 })
+	_, alice := newAccount(t, ts, "alice")
+	_, bob := newAccount(t, ts, "bob")
+	_, b := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`))
+	var dev Device
+	json.Unmarshal(b, &dev)
+	do(t, ts, "PUT", "/v1/devices/"+dev.ID+"/files?path=/secret", alice, []byte("alice only"))
+
+	_, b = do(t, ts, "GET", "/v1/devices", bob, nil)
+	if strings.Contains(string(b), dev.ID) {
+		t.Error("bob can see alice's device in his list")
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/v1/devices/" + dev.ID, ""},
+		{"POST", "/v1/devices/" + dev.ID + "/exec", `{"command":["echo","x"]}`},
+		{"GET", "/v1/devices/" + dev.ID + "/files?path=/secret", ""},
+		{"PUT", "/v1/devices/" + dev.ID + "/files?path=/x", "x"},
+		{"DELETE", "/v1/devices/" + dev.ID, ""},
+	} {
+		if resp, body := do(t, ts, c.method, c.path, bob, []byte(c.body)); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("bob %s %s: got %d (%s), want 404", c.method, c.path, resp.StatusCode, body)
+		}
+	}
+	if resp, body := do(t, ts, "GET", "/v1/devices/"+dev.ID+"/files?path=/secret", alice, nil); resp.StatusCode != 200 || string(body) != "alice only" {
+		t.Errorf("alice lost access to her own device: %d", resp.StatusCode)
+	}
+}
+
+func TestPerAccountDeviceLimit(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.MaxDevices = 10 })
+	_, alice := newAccount(t, ts, "alice") // limit 2
+	_, bob := newAccount(t, ts, "bob")
+	for i := 0; i < 2; i++ {
+		if resp, _ := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`)); resp.StatusCode != 201 {
+			t.Fatalf("alice device %d: %d", i, resp.StatusCode)
+		}
+	}
+	if resp, _ := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`)); resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("alice third device: got %d, want 429", resp.StatusCode)
+	}
+	if resp, _ := do(t, ts, "POST", "/v1/devices", bob, []byte(`{"platform":"fake"}`)); resp.StatusCode != 201 {
+		t.Errorf("alice's limit must not block bob: %d", resp.StatusCode)
+	}
+}
+
+func TestBilling(t *testing.T) {
+	ts, d, s := newTest(t, func(c *Config) { c.MaxDevices = 10; c.Prices = map[string]int64{"fake": 100} }) // 100 units a minute
+	id, alice := newAccount(t, ts, "alice")
+	balance := func() int64 {
+		var out struct{ Balance int64 }
+		_, b := do(t, ts, "GET", "/v1/account", alice, nil)
+		json.Unmarshal(b, &out)
+		return out.Balance
+	}
+	if resp, _ := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","ttl_seconds":120}`)); resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("create with no credit: got %d, want 402", resp.StatusCode)
+	}
+	if d.Alive() != 0 {
+		t.Fatal("a device was started for an account with no credit")
+	}
+	credit := `{"amount":1000,"ref":"order-1"}`
+	if code := adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", credit, nil); code != 200 {
+		t.Fatalf("credit: %d", code)
+	}
+	if code := adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", credit, nil); code != 200 || balance() != 1000 {
+		t.Fatalf("the same top-up delivered twice must count once: code %d balance %d", code, balance())
+	}
+	// Ten minutes are paid up front...
+	_, b := do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","ttl_seconds":600}`))
+	var dev Device
+	json.Unmarshal(b, &dev)
+	if balance() != 0 {
+		t.Fatalf("after reserving 10 minutes: %d", balance())
+	}
+	// ...and the unused nine come back when the device is destroyed early.
+	do(t, ts, "DELETE", "/v1/devices/"+dev.ID, alice, nil)
+	if balance() != 900 {
+		t.Errorf("after an early destroy: %d, want 900 (one started minute is charged)", balance())
+	}
+	// A device that could not start costs nothing.
+	d.FailCreate = "boom"
+	do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","ttl_seconds":60}`))
+	d.FailCreate = ""
+	if balance() != 900 {
+		t.Errorf("a failed start was charged: %d", balance())
+	}
+	// A device that runs out its time gets no refund.
+	do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake","ttl_seconds":60}`))
+	s.Reap(time.Now().Add(2 * time.Minute))
+	if balance() != 800 {
+		t.Errorf("after a full minute: %d, want 800", balance())
+	}
+}
+
+func TestDisablingAnAccountStopsItsDevices(t *testing.T) {
+	ts, d, _ := newTest(t, func(c *Config) { c.MaxDevices = 10 })
+	id, alice := newAccount(t, ts, "alice")
+	do(t, ts, "POST", "/v1/devices", alice, []byte(`{"platform":"fake"}`))
+	if code := adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/disable", ``, nil); code != 200 {
+		t.Fatalf("disable: %d", code)
+	}
+	if d.Alive() != 0 {
+		t.Error("a disabled account still has a running device")
+	}
+	if resp, _ := do(t, ts, "GET", "/v1/devices", alice, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a disabled account can still call the API: %d", resp.StatusCode)
 	}
 }
