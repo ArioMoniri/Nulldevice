@@ -80,6 +80,15 @@ func (d *Driver) resolveImage(img string) (string, error) {
 	return img, nil
 }
 
+// Ready reports whether the Docker daemon answers.
+func (d *Driver) Ready(ctx context.Context) error {
+	_, errb, code, err := run(ctx, nil, 0, "version", "--format", "{{.Server.Version}}")
+	if err != nil || code != 0 {
+		return fmt.Errorf("docker is not reachable: %s", firstLine(errb, err))
+	}
+	return nil
+}
+
 // Check refuses an image the server does not allow.
 func (d *Driver) Check(spec driver.Spec) error {
 	_, err := d.resolveImage(spec.Image)

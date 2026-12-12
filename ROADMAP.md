@@ -41,9 +41,12 @@ own Mac; the docs will say so plainly.
 Done: driver contract, Linux driver on Docker, HTTP API, CLI, MCP server,
 one-command self-hosting with Docker Compose, tests against real containers.
 
+Also done: the guest agent and the driver for whole-machine devices
+(`docs/vm-driver.md`), accounts, extend, background commands.
+
 Still to do:
-- Linux devices as virtual machines, one customer per machine, for the
-  hosted service, with the guest agent that goes with them.
+- The EC2 provisioner that supplies a machine per device, and the control
+  plane running inside the network.
 - Device state that survives a restart; today devices are destroyed when
   the control plane stops.
 - Screen access (screenshots, input) for graphical work.

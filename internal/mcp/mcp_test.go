@@ -86,7 +86,7 @@ func TestHandshakeAndToolList(t *testing.T) {
 			t.Errorf("tool %v lacks a schema or description", tl["name"])
 		}
 	}
-	for _, want := range []string{"device_create", "device_exec", "device_write_file", "device_read_file", "device_list", "device_extend", "account", "device_destroy"} {
+	for _, want := range []string{"device_create", "device_exec", "device_write_file", "device_read_file", "device_list", "device_list_dir", "device_extend", "account", "device_destroy"} {
 		if !names[want] {
 			t.Errorf("tool %s is missing", want)
 		}
@@ -158,6 +158,15 @@ func TestFullSessionThroughTools(t *testing.T) {
 	}
 	if out, _ := call("device_list", `{}`); !strings.Contains(out, dev.ID) {
 		t.Errorf("list: %q", out)
+	}
+	if out, isErr := call("device_write_file", `{`+id+`,"path":"/tmp/b","content":"AAEC/w==","encoding":"base64"}`); isErr || !strings.Contains(out, "4 bytes") {
+		t.Errorf("binary write: %q", out)
+	}
+	if out, isErr := call("device_read_file", `{`+id+`,"path":"/tmp/b"}`); !isErr || !strings.Contains(out, "base64") {
+		t.Errorf("a binary file read as text should point to base64: %q", out)
+	}
+	if out, isErr := call("device_read_file", `{`+id+`,"path":"/tmp/b","encoding":"base64"}`); isErr || out != "AAEC/w==" {
+		t.Errorf("binary read: %q", out)
 	}
 	if out, isErr := call("device_extend", `{`+id+`,"seconds":30}`); isErr || !strings.Contains(out, "expires_in_seconds") {
 		t.Errorf("extend: %q", out)

@@ -79,6 +79,8 @@ type Server struct {
 	doomed    []*device        // destroy failed; retried on every reap
 	owed      []accounts.Entry // refunds that could not be written; retried on every reap
 	closed    bool             // shutting down: nothing new starts
+	// counters, guarded by mu
+	creates, createFailures, destroyFailures int64
 }
 
 func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
@@ -103,6 +105,8 @@ func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	mux.HandleFunc("GET /readyz", s.handleReady)
+	mux.HandleFunc("GET /v1/admin/metrics", s.admin(s.handleMetrics))
 	mux.HandleFunc("GET /v1/account", s.auth(s.handleAccount))
 	mux.HandleFunc("POST /v1/devices", s.auth(s.handleCreate))
 	mux.HandleFunc("GET /v1/devices", s.auth(s.handleList))
@@ -325,6 +329,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		// The detail may describe the host; it goes to the log only.
 		log.Printf("create %s (image %q): %v", req.Platform, req.Image, err)
 		s.cfg.Store.Audit(acct.ID, "device.create", id, "failed")
+		s.mu.Lock()
+		s.createFailures++
+		s.mu.Unlock()
 		fail(w, http.StatusBadGateway, "the device could not be started")
 		return
 	}
@@ -342,6 +349,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	stale := s.closed || !exists || current.Disabled
 	if !stale {
 		s.devices[d.ID] = d
+		s.creates++
 	}
 	s.mu.Unlock()
 	if stale {
@@ -597,6 +605,37 @@ func (b *boundedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// handleReady says whether devices can be started right now. It names no
+// details: those go to the log.
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	for name, drv := range s.drivers {
+		if c, ok := drv.(driver.Checker); ok {
+			if err := c.Ready(ctx); err != nil {
+				log.Printf("not ready: %s: %v", name, err)
+				http.Error(w, "not ready\n", http.StatusServiceUnavailable)
+				return
+			}
+		}
+	}
+	io.WriteString(w, "ready\n")
+}
+
+// handleMetrics gives the operator a few numbers in the Prometheus text
+// format.
+func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	fmt.Fprintf(w, "nulldevice_devices_alive %d\n", len(s.devices))
+	fmt.Fprintf(w, "nulldevice_creates_total %d\n", s.creates)
+	fmt.Fprintf(w, "nulldevice_create_failures_total %d\n", s.createFailures)
+	fmt.Fprintf(w, "nulldevice_destroy_failures_total %d\n", s.destroyFailures)
+	fmt.Fprintf(w, "nulldevice_destroys_pending %d\n", len(s.doomed))
+	fmt.Fprintf(w, "nulldevice_refunds_owed %d\n", len(s.owed))
+}
+
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 	a := caller(r)
 	prices := s.cfg.Prices
@@ -842,6 +881,7 @@ func (s *Server) remove(d *device) {
 	if err := d.drv.Destroy(ctx, d.handle); err != nil {
 		log.Printf("destroy %s failed, will retry: %v", d.ID, err)
 		s.mu.Lock()
+		s.destroyFailures++
 		s.doomed = append(s.doomed, d)
 		s.mu.Unlock()
 	}

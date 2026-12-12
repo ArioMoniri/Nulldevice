@@ -52,7 +52,8 @@ To use the CLI from your own shell instead, build it (Go 1.24):
 with `NULLDEVICE_TOKEN` (and `NULLDEVICE_URL` if needed). Tools:
 `device_create`, `device_exec` (with working directory, environment and a
 background mode for servers), `device_write_file`, `device_read_file`,
-`device_list`, `device_extend`, `account`, `device_destroy`.
+`device_list_dir`, `device_list`, `device_extend`, `account`,
+`device_destroy`. Binary files go in and out as base64.
 
 **The HTTP API** is the same thing underneath, with
 `Authorization: Bearer <token>`:
@@ -128,6 +129,7 @@ a fork of it.
 | `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
 | `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
 | `docs/security.md` | What a security review found, what is fixed, and the gates before strangers are let in |
+| `docs/vm-driver.md` | Devices as whole machines: the guest agent, the driver, and the EC2 plan |
 | `docs/prior-art.md` | How comparable services solve the same problems, and what to adopt |
 | `docs/legal.md` | Licence and compliance constraints (research, not legal advice) |
 | `docs/billing-polar.md` | Payments design (not built yet) |

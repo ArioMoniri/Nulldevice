@@ -549,3 +549,18 @@ func TestOwnLimitIsReportedBeforeGlobalCapacity(t *testing.T) {
 		t.Errorf("at both limits the caller should hear about their own: %s", b)
 	}
 }
+
+func TestReadyAndMetrics(t *testing.T) {
+	ts, _, _ := newTest(t, nil)
+	if resp, _ := do(t, ts, "GET", "/readyz", "", nil); resp.StatusCode != 200 {
+		t.Errorf("readyz: %d", resp.StatusCode)
+	}
+	create(t, ts, `{"platform":"fake"}`)
+	if resp, _ := do(t, ts, "GET", "/v1/admin/metrics", token, nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("metrics must need the admin token: %d", resp.StatusCode)
+	}
+	_, b := do(t, ts, "GET", "/v1/admin/metrics", admin, nil)
+	if !strings.Contains(string(b), "nulldevice_devices_alive 1") || !strings.Contains(string(b), "nulldevice_creates_total 1") {
+		t.Errorf("metrics: %s", b)
+	}
+}

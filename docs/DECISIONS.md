@@ -2,6 +2,18 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Machine devices are a guest agent plus a provisioner
+The hosted service gives every device its own machine. That is built in
+two halves. A guest agent runs inside the machine and carries out
+commands and file transfers; a driver talks to it. Where the machine comes
+from is a separate, small piece per platform (a provisioner). The agent
+and the driver are done and tested, and build for Linux, Windows and
+macOS. The first provisioner, EC2 instances for Linux, is designed in
+`docs/vm-driver.md`. We start with one EC2 instance per device rather than
+Firecracker microVMs: it needs no special hosts, fits the boundary and the
+cost limit, and gives the isolation that matters. It is slower to start
+and dearer per device; microVMs restored from snapshots come later.
+
 ## 2026-12-12: Third review round, and what agents were missing
 A third security pass tried to break the earlier fixes and could not get
 across accounts or get free usage. It found disk-fault and overload gaps,

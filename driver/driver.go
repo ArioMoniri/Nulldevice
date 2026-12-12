@@ -81,6 +81,12 @@ type Extender interface {
 	Extend(ctx context.Context, handle string, ttlFromNow time.Duration) error
 }
 
+// Checker is implemented by drivers that can say whether they are able to
+// start devices right now.
+type Checker interface {
+	Ready(ctx context.Context) error
+}
+
 // Sweeper is implemented by drivers that can find and remove devices a
 // previous control plane left behind.
 type Sweeper interface {

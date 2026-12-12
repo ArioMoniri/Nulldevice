@@ -20,6 +20,7 @@ import (
 
 	"github.com/ArioMoniri/Nulldevice/driver/docker"
 	"github.com/ArioMoniri/Nulldevice/internal/accounts"
+	"github.com/ArioMoniri/Nulldevice/internal/agent"
 	"github.com/ArioMoniri/Nulldevice/internal/client"
 	"github.com/ArioMoniri/Nulldevice/internal/mcp"
 	"github.com/ArioMoniri/Nulldevice/internal/server"
@@ -29,6 +30,7 @@ const usage = `nulldevice: short-lived devices for AI agents
 
 Server:
   nulldevice serve                      run the control plane
+  nulldevice agent                      run the guest agent inside a device (virtual-machine devices)
 
 Client (needs NULLDEVICE_TOKEN; NULLDEVICE_URL defaults to http://127.0.0.1:8080):
   nulldevice create [platform] [ttl]    start a device, print its id (default: linux)
@@ -112,6 +114,8 @@ func run(ctx context.Context, cmd string, args []string) (int, error) {
 	switch cmd {
 	case "serve":
 		return 0, serve(ctx)
+	case "agent":
+		return 0, runAgent(ctx)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0, nil
@@ -387,4 +391,34 @@ func clean(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// runAgent serves the guest agent. It runs inside a device, started by the
+// machine image, and takes its token from the environment or from a file
+// (so the token need not sit in a process listing).
+func runAgent(ctx context.Context) error {
+	token := os.Getenv("NULLDEVICE_AGENT_TOKEN")
+	if p := os.Getenv("NULLDEVICE_AGENT_TOKEN_FILE"); p != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		token = strings.TrimSpace(string(b))
+	}
+	if len(token) < 24 {
+		return errors.New("set NULLDEVICE_AGENT_TOKEN (or NULLDEVICE_AGENT_TOKEN_FILE) to at least 24 characters")
+	}
+	addr := env("NULLDEVICE_AGENT_LISTEN", "0.0.0.0:7070")
+	hs := &http.Server{Addr: addr, Handler: agent.Handler(token), ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- hs.ListenAndServe() }()
+	log.Printf("nulldevice agent listening on %s", addr)
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return hs.Shutdown(sctx)
+	}
 }
