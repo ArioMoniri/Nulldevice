@@ -42,13 +42,43 @@ Then in the console: IAM, Users, `nulldevice-agent`, Security credentials,
 Create access key. The script changes nothing that already exists, and its
 last lines list the commands that undo it.
 
-When a later release changes `boundary-policy.json`, apply it the same way
-with `./update-boundary.sh`. It publishes a new version of the boundary and
-prints the command that switches back.
+### Updating the fence later
+
+When a release changes `docs/owner/boundary-policy.json`, publish it as a
+new version of the policy. Two ways, both as an administrator:
+
+**With the repository:**
+
+```sh
+cd <repository> && git pull
+cd docs/owner && ./update-boundary.sh
+```
+
+**Without cloning (console only):**
+
+1. Open `docs/owner/boundary-policy.json` in this repository on GitHub and
+   copy all of it.
+2. Replace every `ACCOUNT_ID` in the copied text with your 12-digit AWS
+   account number.
+3. AWS console: IAM, Policies, `nulldevice-boundary`, Edit, JSON tab.
+4. Replace the whole document with your text, Next, tick "Set this new
+   version as the default", Save changes.
+
+Either way the old version is kept. To go back: IAM, Policies,
+`nulldevice-boundary`, Policy versions, select the previous one, Set as
+default.
+
+### What the fence does and does not do
 
 The boundary is an allow-list: only the actions Nulldevice needs are
-permitted. It still lets the role read all IAM policies in the account. If other projects in the account
-hold data that must stay separate, use a dedicated account instead.
+permitted, in three regions, on resources named `nulldevice-*` or tagged
+`Project=nulldevice`. Everything else is refused, including encryption
+keys, audit-trail changes and purchases. It does still let the role read
+all IAM policies in the account. If other projects in the account hold
+data that must stay separate, use a dedicated account instead.
+
+To use other regions, edit the three region names in the `Regions`
+statement before you publish.
 
 ## 3. Tools
 
