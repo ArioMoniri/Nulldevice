@@ -15,6 +15,8 @@ use what it adds:
   single machine (Docker Compose);
 - an infrastructure module deploys the same thing into the self-hoster's own
   cloud account, with their regions and tags as inputs;
+- `docs/self-hosting-aws.md` is kept current with every phase, including how
+  to fence the project inside an account shared with other work;
 - payments are optional: with no payments provider configured, balances are
   off and everything else works;
 - drivers follow a published contract, so a self-hoster can add or drop

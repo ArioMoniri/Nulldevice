@@ -37,6 +37,9 @@ cloud account, with no payments provider and no dependency on the hosted
 service. This is a rule for every phase, not an afterthought; the roadmap
 spells out what it means. macOS and the iOS Simulator need a Mac you supply.
 
+To prepare your own AWS account, including one you share with other
+projects, see [docs/self-hosting-aws.md](docs/self-hosting-aws.md).
+
 ## What is in this repository
 
 The public parts: guest agent, CLI, driver contract, skills and recipes.
