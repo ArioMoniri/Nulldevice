@@ -5,12 +5,47 @@ holds account IDs, email addresses, keys or billing identifiers.
 
 ## Waiting on you now
 
-### 1. Tighten the EC2 part of the boundary
-The boundary stops the role from stopping, changing or deleting untagged
-EC2 resources, but not from launching untagged instances, attaching or
-snapshotting other projects' volumes, adding routes in their networks, or
-reading their logs. Only you can apply a new boundary version; the agent
-drafts it on request.
+### 1. Apply the tightened boundary
+Why: the first boundary stopped the role from stopping, changing or
+deleting other projects' machines, but not from launching untagged ones,
+attaching or snapshotting their disks, adding routes in their networks, or
+reading their logs. The new version closes those. It matters most once
+real devices run in AWS.
+
+What to do, as an administrator (CloudShell works):
+
+```sh
+git clone https://github.com/<owner>/<repository>.git   # or git pull
+cd <repository>/docs/owner
+./update-boundary.sh
+```
+
+It publishes `boundary-policy.json` as a new version of
+`nulldevice-boundary` and changes nothing else. No cost. It prints the one
+command that switches back to the previous version.
+
+What it adds:
+- new instances, Dedicated Hosts, volumes, snapshots and images must be
+  tagged `Project=nulldevice` in the same request that creates them;
+- instances can be launched only into subnets and security groups tagged
+  `Project=nulldevice`, and routes added only to tagged route tables;
+- attaching, associating, snapshotting, imaging and reading the console or
+  password are allowed only on tagged resources;
+- log reading only in log groups named `nulldevice-*`.
+
+Checked before handing over: a dry run in the IAM policy simulator
+(`docs/evidence/05-boundary-v2-simulation.txt`). Everything Nulldevice has
+built so far is tagged, so nothing existing is affected. After you apply
+it, tell the agent; it re-runs `scripts/verify-phase0.sh` to confirm.
+
+Still open after this version:
+- the role can still launch from another project's private machine image,
+  or copy one of its existing snapshots (the rules cannot tell a shared
+  public image from a private one by tag);
+- network pieces (VPCs, NAT gateways, addresses) can still be created
+  untagged, which is a cost leak, not a data leak;
+- the policy is close to IAM's size limit, so the next addition needs a
+  rewrite or a separate account.
 
 ### 2. Add services to the boundary when later phases need them
 The agent asks, naming the action and why; you add them as a new version of

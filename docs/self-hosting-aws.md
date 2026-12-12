@@ -26,7 +26,7 @@ fence so that nothing here can read, change or delete your other resources:
 |---|---|---|
 | `nulldevice-agent` | IAM user that holds your one access key | Only enter the role below |
 | `nulldevice-bootstrap` | IAM role, 1-hour sessions | Administrator inside the boundary |
-| `nulldevice-boundary` | Permissions boundary | Limits the role to three regions and to resources named `nulldevice-*` or tagged `Project=nulldevice`; no users, no keys |
+| `nulldevice-boundary` | Permissions boundary | Limits the role to three regions and to resources named `nulldevice-*` or tagged `Project=nulldevice`; new machines and disks must carry the tag; no users, no keys |
 
 ## 2. Shared account only: create the fence
 
@@ -41,6 +41,15 @@ cd <repository>/docs/owner
 Then in the console: IAM, Users, `nulldevice-agent`, Security credentials,
 Create access key. The script changes nothing that already exists, and its
 last lines list the commands that undo it.
+
+When a later release changes `boundary-policy.json`, apply it the same way
+with `./update-boundary.sh`. It publishes a new version of the boundary and
+prints the command that switches back.
+
+What the boundary does not cover: the role can still launch from another
+project's private machine image or copy one of its existing snapshots, and
+can create untagged network resources. If other projects in the account
+hold data that must stay separate, use a dedicated account instead.
 
 ## 3. Tools
 

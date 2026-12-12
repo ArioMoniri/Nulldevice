@@ -1,0 +1,12 @@
+# Dry run of the tightened boundary (IAM policy simulator, nothing applied), 2026-12-12
+allowed        attach volume, both tagged nulldevice
+explicitDeny   attach volume of another project
+explicitDeny   attach an untagged volume
+explicitDeny   snapshot an untagged volume
+allowed        create a volume tagged nulldevice
+explicitDeny   create an untagged volume
+explicitDeny   read the password of another instance
+explicitDeny   read another project's logs
+allowed        read nulldevice logs
+explicitDeny   stop another project's instance
+allowed        describe instances (read)
