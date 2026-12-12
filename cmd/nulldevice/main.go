@@ -18,9 +18,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ArioMoniri/Nulldevice/driver"
 	"github.com/ArioMoniri/Nulldevice/driver/docker"
+	"github.com/ArioMoniri/Nulldevice/driver/remote"
+	ec2prov "github.com/ArioMoniri/Nulldevice/driver/remote/ec2"
 	"github.com/ArioMoniri/Nulldevice/internal/accounts"
 	"github.com/ArioMoniri/Nulldevice/internal/agent"
+	"github.com/ArioMoniri/Nulldevice/internal/awsapi"
 	"github.com/ArioMoniri/Nulldevice/internal/client"
 	"github.com/ArioMoniri/Nulldevice/internal/mcp"
 	"github.com/ArioMoniri/Nulldevice/internal/server"
@@ -56,6 +60,7 @@ Server settings (environment):
   NULLDEVICE_DATA_DIR         accounts, ledger and audit log (default ./nulldevice-data)
   NULLDEVICE_PRICE_LINUX      credit units per started minute; unset means free (no balances)
   NULLDEVICE_LISTEN           default 127.0.0.1:8080
+  NULLDEVICE_LINUX_DRIVER     docker (default, containers on this machine) or ec2 (one instance per device)
   NULLDEVICE_LINUX_IMAGE      default debian:stable-slim
   NULLDEVICE_ALLOWED_IMAGES   comma-separated extra images clients may ask for
   NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default bridge)
@@ -254,13 +259,16 @@ func serve(ctx context.Context) error {
 		allowed = strings.Split(v, ",")
 	}
 	dataDir := env("NULLDEVICE_DATA_DIR", "./nulldevice-data")
-	linux := docker.New(docker.Config{
-		Instance:      instanceName(dataDir),
-		DefaultImage:  os.Getenv("NULLDEVICE_LINUX_IMAGE"),
-		AllowedImages: allowed,
-		Network:       os.Getenv("NULLDEVICE_DEVICE_NETWORK"),
-		Disk:          os.Getenv("NULLDEVICE_DEVICE_DISK"),
-	})
+	var linux driver.Driver
+	if env("NULLDEVICE_LINUX_DRIVER", "docker") == "ec2" {
+		d, err := ec2Linux(instanceName(dataDir))
+		if err != nil {
+			return err
+		}
+		linux = d
+	} else {
+		linux = dockerLinux(dataDir, allowed)
+	}
 	// Accounts, the ledger and the audit log live in plain files here.
 	store, err := accounts.Open(dataDir)
 	if err != nil {
@@ -421,4 +429,66 @@ func runAgent(ctx context.Context) error {
 		defer cancel()
 		return hs.Shutdown(sctx)
 	}
+}
+
+func dockerLinux(dataDir string, allowed []string) driver.Driver {
+	return docker.New(docker.Config{
+		Instance:      instanceName(dataDir),
+		DefaultImage:  os.Getenv("NULLDEVICE_LINUX_IMAGE"),
+		AllowedImages: allowed,
+		Network:       os.Getenv("NULLDEVICE_DEVICE_NETWORK"),
+		Disk:          os.Getenv("NULLDEVICE_DEVICE_DISK"),
+	})
+}
+
+// ec2Linux builds the driver that gives each Linux device its own EC2
+// instance. Settings come from the environment:
+//
+//	AWS_REGION                     where to launch
+//	NULLDEVICE_EC2_SUBNETS         private subnet ids, comma-separated
+//	NULLDEVICE_EC2_SECURITY_GROUP  the devices security group
+//	NULLDEVICE_EC2_INSTANCE_TYPE   default t4g.small
+//	NULLDEVICE_EC2_TAGS            tags for everything launched, k=v comma-separated
+//	NULLDEVICE_AGENT_BUCKET/_KEY   where the guest agent binary is stored
+//	NULLDEVICE_AGENT_SHA256        its checksum
+//
+// Credentials come from the environment if set, otherwise from the role of
+// the instance the control plane runs on.
+func ec2Linux(installation string) (driver.Driver, error) {
+	region := os.Getenv("AWS_REGION")
+	bucket, key, sum := os.Getenv("NULLDEVICE_AGENT_BUCKET"), os.Getenv("NULLDEVICE_AGENT_KEY"), os.Getenv("NULLDEVICE_AGENT_SHA256")
+	if region == "" || bucket == "" || key == "" || sum == "" {
+		return nil, errors.New("the ec2 driver needs AWS_REGION, NULLDEVICE_AGENT_BUCKET, NULLDEVICE_AGENT_KEY and NULLDEVICE_AGENT_SHA256")
+	}
+	creds := awsapi.FromEnv
+	if os.Getenv("AWS_ACCESS_KEY_ID") == "" {
+		creds = (&awsapi.InstanceRole{}).Credentials
+	}
+	tags := map[string]string{}
+	for _, kv := range strings.Split(os.Getenv("NULLDEVICE_EC2_TAGS"), ",") {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			tags[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	// Each device gets its own short-lived download link for the agent.
+	link := func() (string, error) {
+		c, err := creds()
+		if err != nil {
+			return "", err
+		}
+		return awsapi.PresignS3("GET", bucket, key, c, region, 15*time.Minute, time.Now(), "s3."+region+".amazonaws.com"), nil
+	}
+	prov, err := ec2prov.New(ec2prov.Config{
+		API:             &awsapi.EC2{Region: region, Creds: creds},
+		Installation:    installation,
+		SubnetIDs:       strings.Split(os.Getenv("NULLDEVICE_EC2_SUBNETS"), ","),
+		SecurityGroupID: os.Getenv("NULLDEVICE_EC2_SECURITY_GROUP"),
+		InstanceType:    os.Getenv("NULLDEVICE_EC2_INSTANCE_TYPE"),
+		Tags:            tags,
+		UserData:        ec2prov.LinuxUserData(link, sum),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return remote.New("linux", prov), nil
 }

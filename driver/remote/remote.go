@@ -129,6 +129,17 @@ func (d *Driver) Destroy(ctx context.Context, h string) error {
 	return nil
 }
 
+// Sweep releases machines a previous run left behind, when the
+// provisioner can find them.
+func (d *Driver) Sweep(ctx context.Context) (int, error) {
+	if s, ok := d.prov.(interface {
+		Sweep(context.Context) (int, error)
+	}); ok {
+		return s.Sweep(ctx)
+	}
+	return 0, nil
+}
+
 // client speaks to one guest agent.
 type client struct {
 	url, token string

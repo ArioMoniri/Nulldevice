@@ -35,50 +35,44 @@ and terminated through it (`docs/evidence/07-ec2-live-launch.txt`). The
 devices security group exists: nothing inbound, outbound only web, DNS and
 time.
 
-## The EC2 design, and what is left of it
+## The EC2 design (working)
 
-Each device is one EC2 instance in the private subnets that already exist.
+Each Linux device is one EC2 instance in the private subnets. Turn it on
+with `NULLDEVICE_LINUX_DRIVER=ec2` (settings are listed in
+`nulldevice help`). Proven end to end by `scripts/e2e-ec2.sh`
+(`docs/evidence/08-ec2-devices-e2e.txt`).
 
 - **Launch.** `RunInstances` with `Project=nulldevice` tags on the
-  instance, its volume and its network interface (the boundary refuses a
-  launch that leaves any of them untagged), a `Tenant` tag, and the
+  instance, its volume and its network interface, a tenant tag, and the
   instance set to terminate when it shuts itself down.
-- **The agent gets in** through user data: fetch the agent binary from the
-  Nulldevice bucket, check its checksum, start it with a token made for
-  this device. The token is in user data, which the tenant can read from
-  inside; that is acceptable because the token only lets you command the
-  machine you are already on.
-- **No credentials inside.** No instance role on device instances.
-  Metadata service: version 2 only, hop limit 1.
-- **Network.** One security group per device: inbound only from the
-  control plane on the agent port, nothing between devices. Outbound to
-  the internet through the NAT gateway; the route table has no path to
-  other private ranges. Mail ports blocked in the group.
-- **End of life.** The instance is terminated on destroy. As a backstop it
-  shuts itself down a little after its lifetime, like the containers do,
-  and the control plane sweeps instances tagged for its installation at
-  start.
-- **No SDK.** The EC2 calls are few; they are signed by hand (Signature
-  Version 4) to keep the binary free of dependencies.
+- **The agent gets in** through user data: the instance downloads the
+  agent binary from the artifacts bucket through a link that works for 15
+  minutes, checks its checksum, and starts it with a token made for this
+  device. The token is in user data, which the tenant can read from
+  inside; that is acceptable because the token only commands the machine
+  the tenant is already on.
+- **No credentials inside.** No role on device instances; metadata
+  service version 2 only, hop limit 1. Tested: a device gets no AWS
+  credentials.
+- **Network.** Devices share one security group: inbound only from the
+  control plane's group on the agent port, nothing between devices,
+  outbound only web, DNS and time. Tested: one device cannot reach
+  another; mail ports are closed.
+- **End of life.** Terminated on destroy. As a backstop the instance
+  switches itself off a few minutes after its lifetime, and the control
+  plane sweeps its own leftovers at start.
+- **The control plane** runs on an instance inside the network with the
+  role `nulldevice-dev-control`: launch, tag and terminate instances, read
+  the agent binary. It cannot pass a role to a device.
+- **No SDK.** EC2 and S3 calls are signed by hand (Signature Version 4).
 
-**Where the control plane runs.** Device instances have no public address,
-so the control plane must be inside the same network. It becomes one small
-instance of its own (the first resource that makes this a hosted service).
+**The test runs on an instance**, because nothing in the network accepts
+connections from the internet. The runner uploads its log to the bucket
+and switches itself off. Cost: cents per run.
 
-**How it will be tested from outside.** Nothing in the network accepts
-connections from the internet, by design. The end-to-end test therefore
-runs *on* an instance: it starts a control plane, drives a real device
-through it, writes the result to the Nulldevice bucket and switches itself
-off. The result is read from the bucket.
-
-**Cost.** Small instances for minutes at a time: cents per test run, well
-under the 5 USD a day that needs the owner's yes. Start-up will be slow at
-first (a cold boot is tens of seconds); restoring from a prepared image
-comes after it works (see `prior-art.md`).
-
-**What may need the owner.** The boundary is an allow-list. If a call the
-provisioner needs turns out to be missing, the agent reports the exact
-action and the owner adds it.
+**Left to do:** start-up is a cold boot (about a minute); a prepared
+image with the agent built in comes next. A permanent control-plane
+instance with a public entry point is not set up yet.
 
 ## The other platforms
 

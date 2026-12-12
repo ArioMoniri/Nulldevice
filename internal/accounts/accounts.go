@@ -418,3 +418,24 @@ func (s *Store) Unsettled() []Entry {
 	}
 	return out
 }
+
+// Beat records that the service was alive at now. After a crash, the last
+// beat tells how long devices really ran, so customers are not charged
+// for the outage.
+func (s *Store) Beat(now time.Time) error {
+	tmp := filepath.Join(s.dir, "alive.tmp")
+	if err := os.WriteFile(tmp, []byte(now.UTC().Format(time.RFC3339Nano)), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(s.dir, "alive"))
+}
+
+// LastBeat is the time of the last Beat, or the zero time if there is none.
+func (s *Store) LastBeat() time.Time {
+	b, err := os.ReadFile(filepath.Join(s.dir, "alive"))
+	if err != nil {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339Nano, string(b))
+	return t
+}

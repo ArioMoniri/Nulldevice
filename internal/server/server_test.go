@@ -564,3 +564,21 @@ func TestReadyAndMetrics(t *testing.T) {
 		t.Errorf("metrics: %s", b)
 	}
 }
+
+// Owner decision 2026-12-12: customers are not charged for time the
+// service itself was down.
+func TestAnOutageIsNotCharged(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, _ := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":2000,"ref":"o"}`, nil)
+	st := s.cfg.Store
+	st.Post(accounts.Entry{Account: id, Kind: "usage", Amount: -1000, Ref: "dev_crashed", Minutes: 10, Price: 100})
+	// The server was last seen alive two minutes in, then was down for an hour.
+	if err := st.Beat(time.Now().Add(2*time.Minute - time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	s.Reconcile(time.Now().Add(time.Hour))
+	if b := st.Balance(id); b != 1000+800 {
+		t.Errorf("balance after an outage: %d, want 1800 (charged 2 minutes, not 10)", b)
+	}
+}

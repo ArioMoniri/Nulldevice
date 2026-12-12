@@ -52,3 +52,9 @@ variable "state_bucket_name" {
   type        = string
   description = "The OpenTofu state bucket (found by scripts/tf.sh; never committed)."
 }
+
+variable "agent_port" {
+  type        = number
+  default     = 7070
+  description = "Port the guest agent listens on inside a device instance."
+}

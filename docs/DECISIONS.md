@@ -2,6 +2,46 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Owner decisions on terms, and the Mac model
+The owner approved these for the legal documents:
+1. Customers are businesses and developers only, no consumers.
+2. Minimum age 18.
+3. Credit expires 12 months after the last purchase.
+4. Unused paid credit is refundable on request and at account closure;
+   promotional credit is not.
+5. A negative balance (after a chargeback) blocks use until settled; it is
+   not pursued as a debt.
+6. Liability cap: what the customer paid in the last 12 months.
+7. Governing law and courts: Türkiye, Istanbul (a lawyer should confirm
+   this suits foreign customers).
+8. Logs are kept 90 days.
+9. Customers are told of a breach within 72 hours.
+10. Sanctioned countries are blocked; the list is published.
+11. Attacks, spam and mining: suspended at once without notice; the
+    account is closed on a repeat.
+12. Security reports: GitHub private advisories plus an email address; no
+    paid rewards.
+13. Customers are not charged for time the service itself was down.
+    Implemented the same day: the server records every few seconds that
+    it is alive, and after a crash devices are charged only up to that
+    moment.
+
+Mac: the owner chose per-minute Macs and Simulators on shared hosts
+(structures 4 and 5 in `legal.md`), with clean isolation between
+customers, and takes on getting written permission from Apple and AWS.
+On our reading Apple's licence does not allow this without that
+permission, so the Mac driver is built for it but not offered to
+customers until the permission is in hand. Isolation rules stay: one
+customer on a Mac at a time, and a full wipe before the next. No Mac host
+is allocated until the owner says yes to the cost (about 30 USD a day
+each).
+
+## 2026-12-12: Linux devices as EC2 instances work end to end
+See `vm-driver.md`. Added for it: an artifacts bucket, a control-plane
+role and security group, and one rule letting the control plane reach
+device agents. None of it has a running cost. The control-plane role can
+launch and remove instances but cannot give a device a role.
+
 ## 2026-12-12: Owner decisions on budget, payments and pull requests
 - Android testing may spend at most 5 USD a day in total.
 - Payments: the owner reports that Polar is fine with the business. Get

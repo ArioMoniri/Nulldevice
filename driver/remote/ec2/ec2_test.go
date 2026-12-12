@@ -168,3 +168,24 @@ func TestLive(t *testing.T) {
 		t.Logf("sweep found %d (still shutting down is acceptable)", n)
 	}
 }
+
+func TestLinuxUserData(t *testing.T) {
+	const sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	ud := LinuxUserData(func() (string, error) { return "https://bucket.example.com/agent?sig=1", nil }, sum)
+	s := ud(strings.Repeat("ab", 24), 7070, 10*time.Minute)
+	for _, want := range []string{"shutdown -h +13", "https://bucket.example.com/agent?sig=1", sum + "  /opt/nulldevice/nulldevice", "sha256sum -c", "0.0.0.0:7070", strings.Repeat("ab", 24)} {
+		if !strings.Contains(s, want) {
+			t.Errorf("user data lacks %q", want)
+		}
+	}
+	// Anything that is not a plain hex token or checksum never reaches
+	// the script: it would be a way to inject commands.
+	for _, bad := range []string{"tok'; rm -rf / #", ""} {
+		if out := ud(bad, 7070, time.Minute); strings.Contains(out, "curl") {
+			t.Errorf("a bad token %q produced a normal script", bad)
+		}
+	}
+	if out := LinuxUserData(func() (string, error) { return "https://x", nil }, "not-a-checksum")(strings.Repeat("ab", 24), 7070, time.Minute); strings.Contains(out, "curl") {
+		t.Error("a bad checksum produced a normal script")
+	}
+}

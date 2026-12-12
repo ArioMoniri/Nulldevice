@@ -123,13 +123,13 @@ Everything is prepared; these need you, a lawyer, or the other party.
   Have a lawyer review them.
 - **Polar.** Send the message in `docs/payments-provider.md` before
   submitting the account review.
-- **Apple.** If you want Macs cheaper than a day's lease per customer,
-  send the seven questions in `docs/legal.md` through Apple's licence
-  contact form.
-- **Mac hosts.** Bring-your-own-Mac costs us nothing. Our own hosts are
-  about 30 USD a day each and need your yes.
-- **Android.** Each device instance is 2 to 4 USD a day while running. Say
-  what total daily spend you allow for testing.
+- **Apple and AWS, in writing.** You chose per-minute Macs on shared
+  hosts and said you will get permission. Send the seven questions in
+  `docs/legal.md` through Apple's licence contact form and keep the
+  answer. The Mac driver stays switched off for customers until then.
+- **Mac hosts.** About 30 USD a day each, with a 24-hour minimum. None is
+  allocated until you say yes to a number of hosts.
+- **Android.** Testing is capped at 5 USD a day in total (your decision).
 
 ## Polar (needed before live payments)
 - [ ] Identity verification

@@ -782,9 +782,13 @@ func (s *Server) Reap(now time.Time) {
 
 // Reconcile gives back unused minutes of devices that died with a
 // previous run of the server. Call it once at start, after Sweep, when no
-// device is alive. A device is charged up to now: the server cannot know
-// when it really stopped, and this errs on the side of the operator.
+// device is alive. A device is charged up to the moment the service was
+// last known to be alive, not up to now: customers do not pay for our
+// outage. Without such a record it is charged up to now.
 func (s *Server) Reconcile(now time.Time) {
+	if beat := s.cfg.Store.LastBeat(); !beat.IsZero() && beat.Before(now) {
+		now = beat
+	}
 	for _, e := range s.cfg.Store.Unsettled() {
 		s.mu.Lock()
 		_, alive := s.devices[e.Ref]
@@ -813,6 +817,9 @@ func (s *Server) Run(ctx context.Context) {
 			return
 		case now := <-t.C:
 			s.Reap(now)
+			if err := s.cfg.Store.Beat(now); err != nil {
+				log.Printf("could not record that the service is alive: %v", err)
+			}
 		}
 	}
 }
