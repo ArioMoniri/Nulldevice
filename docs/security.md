@@ -121,3 +121,18 @@ that cannot be seen from the file alone: copy the head somewhere else from
 time to time and compare. Lines are kept for at most 90 days: the file is
 closed after 45 days (or 64 MiB) and one closed file is kept.
 
+## Review of the limits and the HTTP connector (2026-12-12)
+
+A second read-only review found seven problems; all are fixed, the first
+four with tests.
+
+| Finding | Fix |
+|---|---|
+| `/mcp` read up to 8 MiB from anyone who sent any bearer string | It sits behind the API's own token check and request limits, applied before the message is read |
+| Charges made at the same moment could all pass the daily spending cap | The cap check and the charge are one step |
+| A refund was counted by its own time, so an account could spend about twice the cap a day later | A refund counts with the charge it gives back |
+| A caller that gave up during a create was left paying for a device it never heard of | The device is removed and the charge returned |
+| Two writers could interleave the record of owed refunds | One writer at a time; a damaged record is reported |
+| A failed extension refunded while holding the device's lock (a possible stall) | The refund waits until the lock is released |
+| After a restart an estimate could be written before the exact owed amount | Devices with an owed amount get no estimate |
+

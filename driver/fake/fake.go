@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver"
 )
@@ -25,6 +26,7 @@ type Driver struct {
 	FailCreate  string
 	LastExec    driver.ExecRequest
 	PanicCreate bool
+	CreateDelay time.Duration // how long Create takes
 }
 
 func New() *Driver { return &Driver{devices: map[string]map[string][]byte{}} }
@@ -32,6 +34,7 @@ func New() *Driver { return &Driver{devices: map[string]map[string][]byte{}} }
 func (d *Driver) Platform() string { return "fake" }
 
 func (d *Driver) Create(_ context.Context, spec driver.Spec) (string, error) {
+	time.Sleep(d.CreateDelay)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.PanicCreate {

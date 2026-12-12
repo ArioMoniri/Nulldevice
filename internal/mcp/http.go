@@ -14,7 +14,9 @@ import (
 // bearer token is the same account token the API takes, so a harness needs
 // only a URL and a token. apiURL is where this same server's API listens;
 // the tools call it with the caller's token, so every rule of the API
-// (ownership, limits, billing) applies unchanged.
+// (ownership, limits, billing) applies unchanged. Put it behind
+// server.Guard, so that a caller without a valid token is turned away
+// before its message is read.
 func HTTPHandler(apiURL string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -39,7 +41,10 @@ func HTTPHandler(apiURL string) http.Handler {
 			return
 		}
 		// One message per request; a newline inside would be a second one.
-		body = bytes.TrimSpace(bytes.ReplaceAll(body, []byte("\n"), []byte(" ")))
+		if bytes.IndexByte(body, '\n') >= 0 {
+			body = bytes.ReplaceAll(body, []byte("\n"), []byte(" "))
+		}
+		body = bytes.TrimSpace(body)
 		if len(body) > 0 && body[0] == '[' {
 			http.Error(w, "send one message per request, not a batch", http.StatusBadRequest)
 			return

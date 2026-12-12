@@ -24,7 +24,7 @@ func TestMCPOverHTTP(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/mcp", HTTPHandler(ts.URL))
+	mux.Handle("/mcp", s.Guard(HTTPHandler(ts.URL)))
 	post := func(tok, body string) (*http.Response, map[string]any) {
 		req, _ := http.NewRequest("POST", ts.URL+"/mcp", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -59,10 +59,9 @@ func TestMCPOverHTTP(t *testing.T) {
 	if !strings.HasPrefix(id, "dev_") {
 		t.Fatalf("create over HTTP: %v", m)
 	}
-	// The token decides whose devices are seen: a wrong one sees nothing.
-	_, m = post("not-the-token-at-all-xxxxxxxx", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"device_list","arguments":{}}}`)
-	if res, _ := m["result"].(map[string]any); res != nil && res["isError"] != true {
-		t.Errorf("a wrong token got an answer: %v", m)
+	// A token that is not an account's is turned away before any work.
+	if resp, _ := post("not-the-token-at-all-xxxxxxxx", `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a wrong token: got %d, want 401", resp.StatusCode)
 	}
 	req, _ := http.NewRequest("GET", ts.URL+"/mcp", nil)
 	req.Header.Set("Authorization", "Bearer tok")

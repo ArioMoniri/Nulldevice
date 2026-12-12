@@ -706,3 +706,23 @@ func TestDailySpendIsCappedPerAccount(t *testing.T) {
 		t.Errorf("after the refund there is room again: got %d %s", resp.StatusCode, body)
 	}
 }
+
+// A caller that gives up while the device is starting must not be left
+// paying for a device it never heard of.
+func TestACancelledCreateIsNotBilled(t *testing.T) {
+	ts, d, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, tok := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":1000,"ref":"o"}`, nil)
+	d.CreateDelay = 300 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", ts.URL+"/v1/devices", strings.NewReader(`{"platform":"fake","ttl_seconds":120}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if _, err := http.DefaultClient.Do(req); err == nil {
+		t.Fatal("the request should have timed out")
+	}
+	time.Sleep(600 * time.Millisecond)
+	if d.Alive() != 0 || s.cfg.Store.Balance(id) != 1000 {
+		t.Errorf("after a cancelled create: %d device(s) alive, balance %d (want 0 and 1000)", d.Alive(), s.cfg.Store.Balance(id))
+	}
+}

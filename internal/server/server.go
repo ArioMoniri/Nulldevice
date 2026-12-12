@@ -88,6 +88,7 @@ type Server struct {
 	doomed    []*device        // destroy failed; retried on every reap
 	owed      []accounts.Entry // refunds that could not be written; retried on every reap
 	closed    bool             // shutting down: nothing new starts
+	owedMu    sync.Mutex       // serialises writing the owed refunds to disk
 	limMu     sync.Mutex
 	limits    map[string]*usage // per account
 	// counters, guarded by mu
@@ -151,6 +152,11 @@ func bearer(r *http.Request) string {
 	return t
 }
 
+// Guard puts another handler behind the same door as the API: a valid
+// account token and the account's request limits, checked before any of
+// the request is read.
+func (s *Server) Guard(h http.Handler) http.Handler { return s.auth(h.ServeHTTP) }
+
 // usage is one account's recent request rate and open requests.
 type usage struct {
 	tokens   float64 // requests it may still make right now
@@ -204,6 +210,7 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		acct, ok := s.cfg.Store.Authenticate(bearer(r))
 		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="nulldevice"`)
 			fail(w, http.StatusUnauthorized, "missing or wrong bearer token")
 			return
 		}
@@ -368,15 +375,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// below zero; unused whole minutes come back when the device ends.
 	price := s.cfg.Prices[req.Platform]
 	minutes := int64((ttl + time.Minute - 1) / time.Minute)
-	if price > 0 && s.overDaily(acct.ID, price*minutes) {
-		release()
-		fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
-		return
-	}
 	if price > 0 {
-		err := s.cfg.Store.Post(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform, Minutes: minutes, Price: price})
+		err := s.cfg.Store.PostCapped(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform, Minutes: minutes, Price: price}, s.cfg.MaxSpendPerDay, 24*time.Hour)
 		if err != nil {
 			release()
+			if errors.Is(err, accounts.ErrOverLimit) {
+				fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+				return
+			}
 			if errors.Is(err, accounts.ErrInsufficient) {
 				fail(w, http.StatusPaymentRequired, fmt.Sprintf("not enough credit: %d minute(s) of %s cost %d", minutes, req.Platform, price*minutes))
 				return
@@ -417,7 +423,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	reserved = false
 	s.pending--
 	s.pendingBy[acct.ID]--
-	stale := s.closed || !exists || current.Disabled
+	// A caller that has gone away never learns the device's id, so it
+	// must not be left paying for it.
+	stale := s.closed || !exists || current.Disabled || r.Context().Err() != nil
 	if !stale {
 		s.devices[d.ID] = d
 		s.creates++
@@ -470,8 +478,16 @@ func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device)
 		fail(w, http.StatusBadRequest, fmt.Sprintf("seconds must be between 1 and %d", max))
 		return
 	}
+	// A refund takes the server's lock, and elsewhere that lock is taken
+	// before a device's; so the refund waits until this device is let go.
+	var afterUnlock func()
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer func() {
+		d.mu.Unlock()
+		if afterUnlock != nil {
+			afterUnlock()
+		}
+	}()
 	newExpiry := d.ExpiresAt.Add(time.Duration(req.Seconds) * time.Second)
 	if time.Until(newExpiry) > s.cfg.MaxTTL {
 		fail(w, http.StatusBadRequest, fmt.Sprintf("a device may have at most %d seconds left", max))
@@ -479,13 +495,13 @@ func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device)
 	}
 	total := int64((newExpiry.Sub(d.CreatedAt) + time.Minute - 1) / time.Minute)
 	extra := total - d.minutes
-	if d.price > 0 && extra > 0 && s.overDaily(d.owner, d.price*extra) {
-		fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
-		return
-	}
 	if d.price > 0 && extra > 0 {
 		ref := fmt.Sprintf("%s+%d", d.ID, total)
-		err := s.cfg.Store.Post(accounts.Entry{Account: d.owner, Kind: "extend", Amount: -d.price * extra, Ref: ref, Note: d.Platform})
+		err := s.cfg.Store.PostCapped(accounts.Entry{Account: d.owner, Kind: "extend", Amount: -d.price * extra, Ref: ref, Note: d.Platform}, s.cfg.MaxSpendPerDay, 24*time.Hour)
+		if errors.Is(err, accounts.ErrOverLimit) {
+			fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+			return
+		}
 		if errors.Is(err, accounts.ErrInsufficient) {
 			fail(w, http.StatusPaymentRequired, fmt.Sprintf("not enough credit: %d more minute(s) cost %d", extra, d.price*extra))
 			return
@@ -499,7 +515,8 @@ func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device)
 	if ext, ok := d.drv.(driver.Extender); ok {
 		if err := ext.Extend(r.Context(), d.handle, time.Until(newExpiry)); err != nil {
 			if d.price > 0 && extra > 0 {
-				s.refund(d.owner, fmt.Sprintf("%s+%d", d.ID, total), d.price*extra, "extension failed")
+				owner, ref, amount := d.owner, fmt.Sprintf("%s+%d", d.ID, total), d.price*extra
+				afterUnlock = func() { s.refund(owner, ref, amount, "extension failed") }
 			}
 			log.Printf("extend %s: %v", d.ID, err)
 			fail(w, http.StatusBadGateway, "the device could not be extended")
@@ -861,13 +878,19 @@ func (s *Server) Reap(now time.Time) {
 func (s *Server) Reconcile(now time.Time) {
 	// First what a previous run knew it owed: those amounts are exact.
 	s.retryOwed(s.cfg.Store.LoadOwed())
+	s.mu.Lock()
+	stillOwed := map[string]bool{}
+	for _, e := range s.owed {
+		stillOwed[e.Account+"|"+e.Ref] = true
+	}
+	s.mu.Unlock()
 	restart, beat := now, s.cfg.Store.LastBeat()
 	for _, e := range s.cfg.Store.Unsettled() {
 		s.mu.Lock()
 		_, alive := s.devices[e.Ref]
 		s.mu.Unlock()
-		if alive || e.Minutes == 0 {
-			continue
+		if alive || e.Minutes == 0 || stillOwed[e.Account+"|"+e.Ref] {
+			continue // an exact amount is waiting to be written: no estimate
 		}
 		// The alive record counts only if it was written after this
 		// charge; an older one says nothing about how long the device ran.
@@ -964,16 +987,11 @@ func (s *Server) refund(account, deviceID string, amount int64, note string) {
 	}
 }
 
-// overDaily says whether spending cost now would take the account past
-// its limit for the last 24 hours.
-func (s *Server) overDaily(account string, cost int64) bool {
-	limit := s.cfg.MaxSpendPerDay
-	return limit > 0 && s.cfg.Store.SpentSince(account, time.Now().Add(-24*time.Hour))+cost > limit
-}
-
 // saveOwed writes the refunds still owed next to the ledger, so that a
 // restart pays them exactly. Best effort: the disk may be the problem.
 func (s *Server) saveOwed() {
+	s.owedMu.Lock() // one writer at a time, so an older list cannot win
+	defer s.owedMu.Unlock()
 	s.mu.Lock()
 	owed := append([]accounts.Entry(nil), s.owed...)
 	s.mu.Unlock()

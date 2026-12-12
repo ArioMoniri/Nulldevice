@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,5 +294,29 @@ func TestAuditLogRotatesByAgeAndKeepsItsChain(t *testing.T) {
 	}
 	if n, _, err := VerifyAudit(dir); err != nil || n != 2 {
 		t.Errorf("the chain must hold across files: %d %v", n, err)
+	}
+}
+
+// A refund counts against the charge it belongs to. Otherwise a charge
+// that has left the 24-hour window leaves its refund behind, and the
+// account could spend about twice its limit.
+func TestSpentSinceIgnoresRefundsOfOlderCharges(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	defer s.Close()
+	a, _, _ := s.Create("alice", 2)
+	s.Post(Entry{Account: a.ID, Kind: "credit", Amount: 10000, Ref: "o"})
+	s.Post(Entry{Account: a.ID, Kind: "usage", Amount: -1000, Ref: "dev_old"})
+	s.Post(Entry{Account: a.ID, Kind: "refund", Amount: 900, Ref: "dev_old"})
+	s.Post(Entry{Account: a.ID, Kind: "usage", Amount: -300, Ref: "dev_new"})
+	s.entries[a.ID][1].At = time.Now().Add(-25 * time.Hour) // the old charge left the window
+	if got := s.SpentSince(a.ID, time.Now().Add(-24*time.Hour)); got != 300 {
+		t.Errorf("spent in the last day: %d, want 300", got)
+	}
+	// The cap and the charge are one step, so charges cannot race past it.
+	if err := s.PostCapped(Entry{Account: a.ID, Kind: "usage", Amount: -300, Ref: "dev_3"}, 500, 24*time.Hour); !errors.Is(err, ErrOverLimit) {
+		t.Errorf("a charge past the cap: %v", err)
+	}
+	if err := s.PostCapped(Entry{Account: a.ID, Kind: "usage", Amount: -200, Ref: "dev_4"}, 500, 24*time.Hour); err != nil {
+		t.Errorf("a charge up to the cap: %v", err)
 	}
 }

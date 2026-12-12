@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ var (
 	ErrDuplicate    = errors.New("this entry was already recorded")
 	ErrInsufficient = errors.New("insufficient balance")
 	ErrNoAccount    = errors.New("no such account")
+	ErrOverLimit    = errors.New("the spending limit for this period is reached")
 )
 
 // Account is one customer. Amounts everywhere are in credit units; what a
@@ -348,11 +350,27 @@ func (s *Store) RotateToken(id string) (string, error) {
 // ref, and a debit that would take the balance below zero. The entry is on
 // disk before Post returns.
 func (s *Store) Post(e Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.post(e)
+}
+
+// PostCapped records a charge only if it keeps what the account spent in
+// the last window at or under limit. The check and the charge are one
+// step, so charges made at the same moment cannot all slip under the cap.
+func (s *Store) PostCapped(e Entry, limit int64, window time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit > 0 && e.Amount < 0 && s.spentSince(e.Account, time.Now().Add(-window))-e.Amount > limit {
+		return ErrOverLimit
+	}
+	return s.post(e)
+}
+
+func (s *Store) post(e Entry) error {
 	if e.Kind == "" || e.Ref == "" {
 		return errors.New("kind and ref are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if _, ok := s.accounts[e.Account]; !ok {
 		return ErrNoAccount
 	}
@@ -553,7 +571,9 @@ func (s *Store) LoadOwed() []Entry {
 		return nil
 	}
 	var owed []Entry
-	json.Unmarshal(b, &owed)
+	if err := json.Unmarshal(b, &owed); err != nil {
+		log.Printf("the record of owed refunds is damaged and was not read: %v", err)
+	}
 	return owed
 }
 
@@ -562,13 +582,22 @@ func (s *Store) LoadOwed() []Entry {
 func (s *Store) SpentSince(account string, t time.Time) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.spentSince(account, t)
+}
+
+// A refund is counted with the charge it gives back (same ref), not by
+// its own time: a charge that has left the period takes its refund along.
+func (s *Store) spentSince(account string, t time.Time) int64 {
 	var spent int64
+	charged := map[string]bool{}
 	for _, e := range s.entries[account] {
-		if e.At.Before(t) {
-			continue
+		if (e.Kind == "usage" || e.Kind == "extend") && !e.At.Before(t) {
+			spent -= e.Amount
+			charged[e.Ref] = true
 		}
-		switch e.Kind {
-		case "usage", "extend", "refund":
+	}
+	for _, e := range s.entries[account] {
+		if e.Kind == "refund" && charged[e.Ref] {
 			spent -= e.Amount
 		}
 	}

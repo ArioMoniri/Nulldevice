@@ -347,7 +347,7 @@ func serve(ctx context.Context) error {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/mcp", mcp.HTTPHandler("http://"+self))
+	mux.Handle("/mcp", s.Guard(mcp.HTTPHandler("http://"+self)))
 	hs := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.Sweep(ctx)
 	s.Reconcile(time.Now())

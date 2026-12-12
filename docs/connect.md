@@ -63,8 +63,8 @@ calls are listed in the README.
 
 - Create a device, use it, destroy it. It also ends by itself when its
   time is up; unused whole minutes are refunded.
-- Send an `Idempotency-Key` with a create you might retry (the MCP tool
-  does this for you).
+- Over the HTTP API, send an `Idempotency-Key` with a create you might
+  retry. A create you abandon (a timeout, a cancel) is not billed.
 - `429` means slow down: a per-account limit on request rate, open
   requests, devices, or daily spending was reached. `Retry-After` says
   when to try again. `402` means the balance is too low.
