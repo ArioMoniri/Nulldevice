@@ -5,14 +5,15 @@ Newest first. Each entry: what was decided, why, and what it costs us.
 ## 2026-12-12: Boundary tightened for EC2 and logs (drafted, owner applies)
 A review found the boundary let the role launch untagged machines, attach
 or snapshot other projects' disks, add routes in their networks and read
-their logs. The new `boundary-policy.json` requires the project tag when
-instances, hosts, volumes, snapshots and images are created, limits use of
-existing resources to tagged ones, and limits log reading to
-`nulldevice-*` groups. Statement names were shortened to stay under IAM's
-6,144-character limit. Tested only in the policy simulator; the role
-cannot change its own boundary, so the owner applies it. Known gaps are
-listed in `OWNER-TODO.md`. A dedicated account remains the only exact
-separation.
+their logs. The new `boundary-policy.json` has one ownership rule: a call
+that creates or builds on an EC2 resource is denied unless that resource
+is either being created with `Project=nulldevice` or already carries it.
+This covers machines, disks, snapshots and network resources in one
+statement. Log reading is limited to `nulldevice-*` groups. Statement names
+were shortened to stay under IAM's 6,144-character limit. Tested only in
+the policy simulator; the role cannot change its own boundary, so the owner
+applies it with `docs/owner/update-boundary.sh`. Known gaps are listed in
+`OWNER-TODO.md`. A dedicated account remains the only exact separation.
 
 ## 2026-12-12: Linux devices are containers for self-hosting, not for strangers
 The first Linux driver runs each device as a Docker container with memory,

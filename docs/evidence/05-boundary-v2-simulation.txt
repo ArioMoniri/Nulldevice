@@ -1,12 +1,25 @@
 # Dry run of the tightened boundary (IAM policy simulator, nothing applied), 2026-12-12
-allowed        attach volume, both tagged nulldevice
-explicitDeny   attach volume of another project
-explicitDeny   attach an untagged volume
-explicitDeny   snapshot an untagged volume
-allowed        create a volume tagged nulldevice
-explicitDeny   create an untagged volume
-explicitDeny   read the password of another instance
-explicitDeny   read another project's logs
-allowed        read nulldevice logs
-explicitDeny   stop another project's instance
-allowed        describe instances (read)
+# The simulator applies one set of tags to every resource in a call, so mixed cases are shown per resource.
+allowed       create a VPC tagged nulldevice                       ok
+explicitDeny  create an untagged VPC                               ok
+explicitDeny  allocate an untagged address                         ok
+explicitDeny  create an untagged NAT gateway                       ok
+allowed       new subnet: parent VPC is ours                       ok
+explicitDeny  new subnet: parent VPC is another project's          ok
+allowed       launch: new instance tagged                          ok
+explicitDeny  launch: new instance untagged                        ok
+explicitDeny  launch into another project's subnet                 ok
+allowed       launch from a public image                           ok
+explicitDeny  launch using another project's snapshot              ok
+explicitDeny  copy another project's snapshot                      ok
+explicitDeny  snapshot an untagged volume                          ok
+allowed       create a volume tagged nulldevice                    ok
+explicitDeny  create an untagged volume                            ok
+explicitDeny  add a route to another project's table               ok
+allowed       attach volume, both tagged nulldevice                ok
+explicitDeny  attach another project's volume                      ok
+explicitDeny  read the password of another instance                ok
+explicitDeny  stop another project's instance                      ok
+explicitDeny  read another project's logs                          ok
+allowed       read nulldevice logs                                 ok
+allowed       describe instances (read)                            ok

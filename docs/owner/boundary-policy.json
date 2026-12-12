@@ -281,48 +281,6 @@
       "NotResource": "arn:aws:cloudwatch:*:ACCOUNT_ID:alarm:nulldevice-*"
     },
     {
-      "Sid": "NewInst",
-      "Effect": "Deny",
-      "Action": [
-        "ec2:RunInstances",
-        "ec2:AllocateHosts"
-      ],
-      "Resource": [
-        "arn:aws:ec2:*:*:instance/*",
-        "arn:aws:ec2:*:*:dedicated-host/*"
-      ],
-      "Condition": {
-        "StringNotEquals": {
-          "aws:RequestTag/Project": "nulldevice"
-        }
-      }
-    },
-    {
-      "Sid": "NewVol",
-      "Effect": "Deny",
-      "Action": "ec2:CreateVolume",
-      "Resource": "arn:aws:ec2:*:*:volume/*",
-      "Condition": {
-        "StringNotEquals": {
-          "aws:RequestTag/Project": "nulldevice"
-        }
-      }
-    },
-    {
-      "Sid": "NewSnap",
-      "Effect": "Deny",
-      "Action": [
-        "ec2:CreateSnapshot*",
-        "ec2:CopySnapshot"
-      ],
-      "Resource": "arn:aws:ec2:*:*:snapshot/*",
-      "Condition": {
-        "StringNotEquals": {
-          "aws:RequestTag/Project": "nulldevice"
-        }
-      }
-    },
-    {
       "Sid": "NewImg",
       "Effect": "Deny",
       "Action": [
@@ -330,7 +288,7 @@
         "ec2:CopyImage",
         "ec2:RegisterImage"
       ],
-      "Resource": "arn:aws:ec2:*:*:image/*",
+      "Resource": "arn:aws:ec2:*::image/*",
       "Condition": {
         "StringNotEquals": {
           "aws:RequestTag/Project": "nulldevice"
@@ -349,47 +307,44 @@
       "NotResource": "arn:aws:logs:*:ACCOUNT_ID:log-group:nulldevice-*"
     },
     {
-      "Sid": "OwnNet",
+      "Sid": "Owned",
       "Effect": "Deny",
       "Action": [
         "ec2:RunInstances",
-        "ec2:CreateRoute"
-      ],
-      "Resource": [
-        "arn:aws:ec2:*:*:subnet/*",
-        "arn:aws:ec2:*:*:security-group/*",
-        "arn:aws:ec2:*:*:route-table/*"
-      ],
-      "Condition": {
-        "StringNotEquals": {
-          "aws:ResourceTag/Project": "nulldevice"
-        }
-      }
-    },
-    {
-      "Sid": "OwnDisk",
-      "Effect": "Deny",
-      "Action": [
+        "ec2:AllocateHosts",
+        "ec2:AllocateAddress",
+        "ec2:CreateVolume",
         "ec2:CreateSnapshot*",
-        "ec2:CreateImage"
+        "ec2:CopySnapshot",
+        "ec2:CreateImage",
+        "ec2:CreateVpc",
+        "ec2:CreateSubnet",
+        "ec2:CreateSecurityGroup",
+        "ec2:CreateRouteTable",
+        "ec2:CreateRoute",
+        "ec2:CreateInternetGateway",
+        "ec2:CreateNatGateway",
+        "ec2:CreateVpcEndpoint",
+        "ec2:CreateLaunchTemplate*"
       ],
       "Resource": [
-        "arn:aws:ec2:*:*:volume/*",
-        "arn:aws:ec2:*:*:instance/*"
+        "arn:aws:ec2:*:ACCOUNT_ID:instance/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:dedicated-host/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:volume/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:snapshot/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:vpc/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:subnet/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:security-group/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:route-table/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:internet-gateway/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:natgateway/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:elastic-ip/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:vpc-endpoint/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:launch-template/*"
       ],
       "Condition": {
         "StringNotEquals": {
-          "aws:ResourceTag/Project": "nulldevice"
-        }
-      }
-    },
-    {
-      "Sid": "OwnSnap",
-      "Effect": "Deny",
-      "Action": "ec2:CreateVolume",
-      "Resource": "arn:aws:ec2:*:*:snapshot/*",
-      "Condition": {
-        "StringNotEquals": {
+          "aws:RequestTag/Project": "nulldevice",
           "aws:ResourceTag/Project": "nulldevice"
         }
       }

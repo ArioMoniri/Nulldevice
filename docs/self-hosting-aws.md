@@ -46,9 +46,8 @@ When a later release changes `boundary-policy.json`, apply it the same way
 with `./update-boundary.sh`. It publishes a new version of the boundary and
 prints the command that switches back.
 
-What the boundary does not cover: the role can still launch from another
-project's private machine image or copy one of its existing snapshots, and
-can create untagged network resources. If other projects in the account
+What the boundary does not cover: the role may still be able to launch
+from another project's private machine image. If other projects in the account
 hold data that must stay separate, use a dedicated account instead.
 
 ## 3. Tools

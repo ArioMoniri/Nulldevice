@@ -25,27 +25,29 @@ It publishes `boundary-policy.json` as a new version of
 command that switches back to the previous version.
 
 What it adds:
-- new instances, Dedicated Hosts, volumes, snapshots and images must be
-  tagged `Project=nulldevice` in the same request that creates them;
-- instances can be launched only into subnets and security groups tagged
-  `Project=nulldevice`, and routes added only to tagged route tables;
-- attaching, associating, snapshotting, imaging and reading the console or
-  password are allowed only on tagged resources;
+- instances, Dedicated Hosts, volumes, snapshots, images, VPCs, subnets,
+  security groups, route tables, internet and NAT gateways, addresses, VPC
+  endpoints and launch templates must be tagged `Project=nulldevice` in the
+  same request that creates them. Volumes created by a launch count, so a
+  launch must tag its volumes too;
+- anything those calls build on (the subnet a machine launches into, the
+  volume behind a snapshot, the route table a route goes into) must already
+  carry the tag, so other projects' resources cannot be used;
+- attaching, associating, and reading the console or password are allowed
+  only on tagged resources;
 - log reading only in log groups named `nulldevice-*`.
 
-Checked before handing over: a dry run in the IAM policy simulator
-(`docs/evidence/05-boundary-v2-simulation.txt`). Everything Nulldevice has
-built so far is tagged, so nothing existing is affected. After you apply
-it, tell the agent; it re-runs `scripts/verify-phase0.sh` to confirm.
+Checked before handing over: 23 cases in the IAM policy simulator
+(`docs/evidence/05-boundary-v2-simulation.txt`). It has not been applied or
+tried against live resources. Everything Nulldevice has built so far is
+tagged, so nothing existing is affected. After you apply it, tell the
+agent; it re-runs `scripts/verify-phase0.sh` to confirm.
 
 Still open after this version:
-- the role can still launch from another project's private machine image,
-  or copy one of its existing snapshots (the rules cannot tell a shared
-  public image from a private one by tag);
-- network pieces (VPCs, NAT gateways, addresses) can still be created
-  untagged, which is a cost leak, not a data leak;
-- the policy is close to IAM's size limit, so the next addition needs a
-  rewrite or a separate account.
+- the role may still be able to launch from another project's private
+  machine image (image and image-snapshot ARNs carry no account, so the
+  rules cannot tell a private one from a public one);
+- network interfaces created by a launch are not required to be tagged.
 
 ### 2. Add services to the boundary when later phases need them
 The agent asks, naming the action and why; you add them as a new version of
