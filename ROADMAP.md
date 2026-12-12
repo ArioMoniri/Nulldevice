@@ -65,7 +65,8 @@ documents listed in `docs/legal.md`.
 ## Phase 3: the other platforms
 Each as a driver behind the same contract, one customer per machine:
 - Windows: Windows Server instances with the licence included.
-- Android emulator: AOSP images, inside the customer's own machine.
+- Android: Cuttlefish, the open-source Android virtual device, on an
+  ordinary instance with nested virtualisation (`docs/android.md`).
 - macOS and iOS Simulator, two ways: a whole Mac leased to one customer
   for at least 24 hours and charged by use; or a Mac the customer brings
   (their own machine or their own cloud account) that Nulldevice only

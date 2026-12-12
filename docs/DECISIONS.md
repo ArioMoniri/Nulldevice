@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Android runs on ordinary instances after all
+AWS now offers nested virtualisation on recent Intel instance families at
+no extra charge, so an Android virtual device no longer needs a
+bare-metal host. The first Android driver will be Cuttlefish, the Android
+project's own open-source virtual device, on an instance of 2 to 4 USD a
+day, one customer per instance, driven through the guest agent. redroid
+(Android in a container on Arm) is the fallback. Google's SDK emulator
+and Google's system images are left out until a lawyer has read their
+licence. Nothing is tested yet. See `docs/android.md`.
+
 ## 2026-12-12: Macs: lease for a day, charge by use; or bring your own
 A second legal review ranked the ways to offer macOS and the iOS
 Simulator. Two fit Apple's licence on a plain reading and are what we

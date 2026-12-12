@@ -76,5 +76,5 @@ action and the owner adds it.
 | Platform | Machine | Blocked on |
 |---|---|---|
 | Windows | Windows Server instance, licence included; the same agent, as a service; no Remote Desktop | The EC2 provisioner; a Windows image with the agent |
-| Android | AOSP emulator inside the customer's Linux machine | An instance type that can run the emulator at usable speed (needs hardware virtualisation, which ordinary instances do not offer); cost above the ask-first line |
-| macOS, iOS Simulator | A whole Mac host reserved for at least 24 hours per customer | Legal confirmation (`legal.md`); each host is about 30 USD a day, which needs the owner's yes |
+| Android | Cuttlefish (open-source Android virtual device) on an Intel instance with nested virtualisation, 2 to 4 USD a day; see `android.md` | The EC2 provisioner; an image with Cuttlefish and the agent |
+| macOS, iOS Simulator | A Mac the customer brings (no cost to us), or a whole Mac host leased to one customer for at least 24 hours | Bring-your-own: a provisioner that drives the customer's Mac. Our own hosts: about 30 USD a day each, which needs the owner's yes |

@@ -129,6 +129,7 @@ a fork of it.
 | `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
 | `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
 | `docs/security.md` | What a security review found, what is fixed, and the gates before strangers are let in |
+| `docs/android.md` | How Android devices can run on ordinary instances |
 | `docs/vm-driver.md` | Devices as whole machines: the guest agent, the driver, and the EC2 plan |
 | `docs/prior-art.md` | How comparable services solve the same problems, and what to adopt |
 | `docs/legal.md` | Licence and compliance constraints (research, not legal advice) |
