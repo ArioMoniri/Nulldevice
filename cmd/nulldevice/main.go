@@ -42,6 +42,7 @@ Server settings (environment):
   NULLDEVICE_LINUX_IMAGE      default debian:stable-slim
   NULLDEVICE_ALLOWED_IMAGES   comma-separated extra images clients may ask for
   NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default bridge)
+  NULLDEVICE_DEVICE_DISK      disk limit per device, for example 10g (needs a quota-capable storage driver)
   NULLDEVICE_MAX_DEVICES      default 10
   NULLDEVICE_DEFAULT_TTL      seconds, default 600
   NULLDEVICE_MAX_TTL          seconds, default 3600
@@ -206,6 +207,7 @@ func serve(ctx context.Context) error {
 		DefaultImage:  os.Getenv("NULLDEVICE_LINUX_IMAGE"),
 		AllowedImages: allowed,
 		Network:       os.Getenv("NULLDEVICE_DEVICE_NETWORK"),
+		Disk:          os.Getenv("NULLDEVICE_DEVICE_DISK"),
 	})
 	s, err := server.New(server.Config{
 		Token:      os.Getenv("NULLDEVICE_TOKEN"),
@@ -219,7 +221,8 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	addr := env("NULLDEVICE_LISTEN", "127.0.0.1:8080")
-	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	s.Sweep(ctx)
 	go s.Run(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()

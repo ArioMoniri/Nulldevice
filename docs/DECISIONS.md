@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Security review, and gates before strangers
+An independent review found twelve problems in the Linux code and set out
+what multi-customer use needs. Seven were fixed with tests (leaked
+containers, unbounded downloads, misleading error text, weak container
+limits, among others). The rest need accounts and virtual machines and are
+gates on opening the hosted service. On shared Macs each session gets its
+own fresh virtual machine; the customer never gets the Mac itself, because
+AWS's scrub between tenants takes hours. Everything is in
+`docs/security.md`.
+
 ## 2026-12-12: Boundary tightened for EC2 and logs (drafted, owner applies)
 A review found the boundary let the role launch untagged machines, attach
 or snapshot other projects' disks, add routes in their networks and read

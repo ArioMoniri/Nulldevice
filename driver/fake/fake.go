@@ -18,6 +18,10 @@ type Driver struct {
 	next    int
 	devices map[string]map[string][]byte // handle -> path -> content
 	Created []driver.Spec
+	// FailDestroy makes the next n Destroy calls fail; FailCreate makes
+	// Create fail with that message.
+	FailDestroy int
+	FailCreate  string
 }
 
 func New() *Driver { return &Driver{devices: map[string]map[string][]byte{}} }
@@ -27,6 +31,9 @@ func (d *Driver) Platform() string { return "fake" }
 func (d *Driver) Create(_ context.Context, spec driver.Spec) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.FailCreate != "" {
+		return "", fmt.Errorf("%s", d.FailCreate)
+	}
 	d.next++
 	h := fmt.Sprintf("fake-%d", d.next)
 	d.devices[h] = map[string][]byte{}
@@ -82,6 +89,10 @@ func (d *Driver) ReadFile(_ context.Context, h, path string, w io.Writer) error 
 func (d *Driver) Destroy(_ context.Context, h string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.FailDestroy > 0 {
+		d.FailDestroy--
+		return fmt.Errorf("destroy failed")
+	}
 	delete(d.devices, h)
 	return nil
 }

@@ -61,7 +61,8 @@ type Server struct {
 	drivers map[string]driver.Driver
 	mu      sync.Mutex
 	devices map[string]*device
-	pending int // creations in flight, counted against MaxDevices
+	pending int       // creations in flight, counted against MaxDevices
+	doomed  []*device // destroy failed; retried on every reap
 }
 
 func New(cfg Config, drivers ...driver.Driver) (*Server, error) {
@@ -148,13 +149,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	s.pending++
 	s.mu.Unlock()
 
-	handle, err := drv.Create(r.Context(), driver.Spec{Image: req.Image})
+	handle, err := drv.Create(r.Context(), driver.Spec{Image: req.Image, TTL: ttl})
 	s.mu.Lock()
 	s.pending--
 	if err != nil {
 		s.mu.Unlock()
-		log.Printf("create %s: %v", req.Platform, err)
-		fail(w, http.StatusBadGateway, "the device could not be started: "+err.Error())
+		// The detail may describe the host; it goes to the log only.
+		log.Printf("create %s (image %q): %v", req.Platform, req.Image, err)
+		fail(w, http.StatusBadGateway, "the device could not be started")
 		return
 	}
 	now := time.Now().UTC()
@@ -248,30 +250,36 @@ func (s *Server) handleGetFile(w http.ResponseWriter, r *http.Request, d *device
 	}
 	// Buffer nothing: but the status line must wait for the first byte, so
 	// that a missing file can still be answered with 404.
-	lw := &lazyWriter{w: w}
-	if err := d.drv.ReadFile(r.Context(), d.handle, p, lw); err != nil {
-		if !lw.started {
-			driverFail(w, err)
+	// Read into a bounded buffer first: a device can make any path an
+	// endless file, and the caller must not be handed one.
+	buf := &boundedBuffer{max: s.cfg.MaxFile}
+	if err := d.drv.ReadFile(r.Context(), d.handle, p, buf); err != nil {
+		if buf.over {
+			fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file is larger than %d bytes", s.cfg.MaxFile))
+			return
 		}
+		driverFail(w, err)
 		return
 	}
-	lw.start()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	w.Write(buf.data)
 }
 
-type lazyWriter struct {
-	w       http.ResponseWriter
-	started bool
+type boundedBuffer struct {
+	data []byte
+	max  int64
+	over bool
 }
 
-func (l *lazyWriter) start() {
-	if !l.started {
-		l.started = true
-		l.w.Header().Set("Content-Type", "application/octet-stream")
-		l.w.WriteHeader(http.StatusOK)
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if int64(len(b.data)+len(p)) > b.max {
+		b.over = true
+		return 0, errors.New("file too large")
 	}
+	b.data = append(b.data, p...)
+	return len(p), nil
 }
-
-func (l *lazyWriter) Write(b []byte) (int, error) { l.start(); return l.w.Write(b) }
 
 // Reap destroys every device whose time is up at now.
 func (s *Server) Reap(now time.Time) {
@@ -282,9 +290,14 @@ func (s *Server) Reap(now time.Time) {
 			expired = append(expired, d)
 		}
 	}
+	retry := s.doomed
+	s.doomed = nil
 	s.mu.Unlock()
 	for _, d := range expired {
 		s.destroy(d)
+	}
+	for _, d := range retry {
+		s.remove(d)
 	}
 }
 
@@ -311,9 +324,12 @@ func (s *Server) DestroyAll() {
 		all = append(all, d)
 	}
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, d := range all {
-		s.destroy(d)
+		wg.Add(1)
+		go func() { defer wg.Done(); s.destroy(d) }()
 	}
+	wg.Wait()
 }
 
 func (s *Server) destroy(d *device) {
@@ -321,13 +337,36 @@ func (s *Server) destroy(d *device) {
 	_, present := s.devices[d.ID]
 	delete(s.devices, d.ID)
 	s.mu.Unlock()
-	if !present {
-		return
+	if present {
+		s.remove(d)
 	}
+}
+
+// remove asks the driver to destroy the device and, if that fails, keeps
+// it on a list that every reap retries, so a device is never forgotten
+// while it may still be running.
+func (s *Server) remove(d *device) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := d.drv.Destroy(ctx, d.handle); err != nil {
-		log.Printf("destroy %s: %v", d.ID, err)
+		log.Printf("destroy %s failed, will retry: %v", d.ID, err)
+		s.mu.Lock()
+		s.doomed = append(s.doomed, d)
+		s.mu.Unlock()
+	}
+}
+
+// Sweep removes devices left behind by a previous run. Call it once at
+// start, before serving.
+func (s *Server) Sweep(ctx context.Context) {
+	for name, drv := range s.drivers {
+		if sw, ok := drv.(driver.Sweeper); ok {
+			if n, err := sw.Sweep(ctx); err != nil {
+				log.Printf("sweep %s: %v", name, err)
+			} else if n > 0 {
+				log.Printf("sweep %s: removed %d device(s) left by a previous run", name, n)
+			}
+		}
 	}
 }
 

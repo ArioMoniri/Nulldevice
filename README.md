@@ -90,6 +90,7 @@ code, not a fork of it.
 | `scripts/tf.sh` | Runs OpenTofu with the remote state and variables filled in |
 | `scripts/verify-phase0.sh` | Checks the cloud foundations exist and match the code |
 | `scripts/check-*.sh` | CI checks: pinned actions, credentials, private details, dependency cooldown |
+| `docs/security.md` | What a security review found, what is fixed, and the gates before strangers are let in |
 | `docs/billing-polar.md` | Payments design (not built yet) |
 | `assets/` | The header animation, as SVG and as Lottie |
 

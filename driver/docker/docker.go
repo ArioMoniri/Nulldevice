@@ -9,6 +9,8 @@ package docker
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,7 @@ type Config struct {
 	CPUs          string   // docker --cpus, default 2
 	PidsLimit     int      // docker --pids-limit, default 512
 	Network       string   // docker --network, default "bridge"; "none" cuts the device off
+	Disk          string   // docker --storage-opt size=, for example 10g; needs a storage driver with quotas
 }
 
 type Driver struct{ cfg Config }
@@ -74,23 +77,77 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, stderr, code, err := run(ctx, nil, 0, "run", "--detach", "--rm",
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// The container gets a name chosen here, and the start runs on its own
+	// clock rather than the caller's. A caller that goes away mid-start
+	// therefore cannot leave a container nobody knows about: whatever
+	// happens, the name is removed on failure.
+	nameBytes := make([]byte, 8)
+	if _, err := rand.Read(nameBytes); err != nil {
+		return "", err
+	}
+	name := "nulldevice-" + hex.EncodeToString(nameBytes)
+	// The device ends by itself a little after its lifetime, so a crashed
+	// control plane cannot leave it running.
+	life := "infinity"
+	if spec.TTL > 0 {
+		life = strconv.Itoa(int(spec.TTL.Seconds()) + 2)
+	}
+	args := []string{"run", "--detach", "--rm", "--name", name,
 		"--label", "nulldevice=1",
-		"--memory", d.cfg.Memory, "--cpus", d.cfg.CPUs,
+		"--memory", d.cfg.Memory, "--memory-swap", d.cfg.Memory, "--cpus", d.cfg.CPUs,
 		"--pids-limit", strconv.Itoa(d.cfg.PidsLimit),
 		"--security-opt", "no-new-privileges",
-		"--cap-drop", "NET_RAW",
+		// Only what a package manager and ordinary root work need.
+		"--cap-drop", "ALL",
+		"--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
+		"--cap-add", "SETGID", "--cap-add", "SETUID", "--cap-add", "KILL",
 		"--network", d.cfg.Network,
 		"--init", // reaps processes that commands leave behind
-		"--entrypoint", "sleep", img, "infinity")
-	if err != nil || code != 0 {
+	}
+	if d.cfg.Disk != "" {
+		args = append(args, "--storage-opt", "size="+d.cfg.Disk)
+	}
+	args = append(args, "--entrypoint", "sleep", img, life)
+
+	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
+	out, stderr, code, err := run(startCtx, nil, 0, args...)
+	h := strings.TrimSpace(string(out.data))
+	if err != nil || code != 0 || !handleRe.MatchString(h) || ctx.Err() != nil {
+		run(startCtx, nil, 0, "rm", "--force", "--volumes", name)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		return "", fmt.Errorf("docker run: %s", firstLine(stderr, err))
 	}
-	h := strings.TrimSpace(string(out.data))
-	if !handleRe.MatchString(h) {
-		return "", fmt.Errorf("docker run returned an unexpected id")
-	}
 	return h, nil
+}
+
+// Sweep removes every container this driver ever started on this Docker
+// daemon. The control plane calls it at start, when it knows of no
+// devices, so anything still labelled is left over from a previous run.
+func (d *Driver) Sweep(ctx context.Context) (int, error) {
+	out, errb, code, err := run(ctx, nil, 0, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label=nulldevice=1")
+	if err != nil || code != 0 {
+		return 0, fmt.Errorf("docker ps: %s", firstLine(errb, err))
+	}
+	n := 0
+	for _, h := range strings.Fields(string(out.data)) {
+		if handleRe.MatchString(h) && d.Destroy(ctx, h) == nil {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// running asks Docker whether the container exists and is running. It is
+// used instead of reading error text, which a device could imitate.
+func running(ctx context.Context, h string) bool {
+	out, _, code, err := run(ctx, nil, 0, "inspect", "--format", "{{.State.Running}}", h)
+	return err == nil && code == 0 && strings.TrimSpace(string(out.data)) == "true"
 }
 
 func (d *Driver) Exec(ctx context.Context, h string, req driver.ExecRequest) (driver.ExecResult, error) {
@@ -109,12 +166,9 @@ func (d *Driver) Exec(ctx context.Context, h string, req driver.ExecRequest) (dr
 	start := time.Now()
 	out, errb, code, err := run(ctx, req.Stdin, req.MaxOutput, args...)
 	if err != nil {
-		if gone(errb.data) {
-			return driver.ExecResult{}, driver.ErrNotFound
-		}
-		return driver.ExecResult{}, fmt.Errorf("docker exec: %s", firstLine(errb, err))
+		return driver.ExecResult{}, fmt.Errorf("docker exec could not be run: %v", err)
 	}
-	if code != 0 && gone(errb.data) {
+	if code != 0 && !running(ctx, h) {
 		return driver.ExecResult{}, driver.ErrNotFound
 	}
 	res := driver.ExecResult{ExitCode: code, Stdout: out.data, Stderr: errb.data, Truncated: out.truncated || errb.truncated}
@@ -136,15 +190,17 @@ func (d *Driver) WriteFile(ctx context.Context, h, path string, r io.Reader) err
 	errb.max = 4096
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil || src.err != nil {
-		if gone(errb.data) {
-			return driver.ErrNotFound
-		}
 		// A reader error (for example an upload over the size limit) is
 		// the real cause; surface it rather than docker's complaint.
 		if src.err != nil {
 			return src.err
 		}
-		return fmt.Errorf("write file: %s", firstLine(errb, err))
+		if !running(ctx, h) {
+			return driver.ErrNotFound
+		}
+		// The details come from programs inside the device, which may be
+		// hostile, so they are not passed on.
+		return errors.New("the file could not be written at that path")
 	}
 	return nil
 }
@@ -161,10 +217,10 @@ func (d *Driver) ReadFile(ctx context.Context, h, path string, w io.Writer) erro
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
-		if (errors.As(err, &ee) && ee.ExitCode() == 44) || gone(errb.data) {
+		if (errors.As(err, &ee) && ee.ExitCode() == 44) || !running(ctx, h) {
 			return driver.ErrNotFound
 		}
-		return fmt.Errorf("read file: %s", firstLine(errb, err))
+		return errors.New("the file could not be read")
 	}
 	return nil
 }

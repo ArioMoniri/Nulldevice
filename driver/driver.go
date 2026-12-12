@@ -19,6 +19,10 @@ type Spec struct {
 	// Image selects a variant of the platform (for Linux, a container
 	// image). Empty means the driver's default.
 	Image string
+	// TTL is how long the device may live. A driver should arrange for
+	// the device to end by itself shortly after, so that a crashed control
+	// plane cannot leave it running. Zero means no self-destruct.
+	TTL time.Duration
 }
 
 // ExecRequest is one command to run on a device.
@@ -57,4 +61,10 @@ type Driver interface {
 	// Destroy removes the device and everything on it. Destroying a
 	// device that is already gone is not an error.
 	Destroy(ctx context.Context, handle string) error
+}
+
+// Sweeper is implemented by drivers that can find and remove devices a
+// previous control plane left behind.
+type Sweeper interface {
+	Sweep(ctx context.Context) (removed int, err error)
 }

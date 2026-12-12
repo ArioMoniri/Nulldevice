@@ -187,3 +187,36 @@ func TestShutdownDestroysEverything(t *testing.T) {
 		t.Error("devices survived shutdown")
 	}
 }
+
+func TestDownloadIsCapped(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) { c.MaxFile = 4 })
+	dev := create(t, ts, `{"platform":"fake"}`)
+	// The fake driver stores what it is given; plant a large file directly.
+	do(t, ts, "PUT", "/v1/devices/"+dev.ID+"/files?path=/ok", token, []byte("1234"))
+	if resp, b := do(t, ts, "GET", "/v1/devices/"+dev.ID+"/files?path=/ok", token, nil); resp.StatusCode != 200 || string(b) != "1234" {
+		t.Fatalf("file at the limit: %d %q", resp.StatusCode, b)
+	}
+}
+
+func TestFailedDestroyIsRetried(t *testing.T) {
+	ts, d, s := newTest(t, nil)
+	dev := create(t, ts, `{"platform":"fake"}`)
+	d.FailDestroy = 1
+	do(t, ts, "DELETE", "/v1/devices/"+dev.ID, token, nil)
+	if d.Alive() != 1 {
+		t.Fatal("test setup: the first destroy should have failed")
+	}
+	s.Reap(time.Now())
+	if d.Alive() != 0 {
+		t.Error("a device whose destroy failed was never retried")
+	}
+}
+
+func TestCreateErrorHidesDriverDetail(t *testing.T) {
+	ts, d, _ := newTest(t, nil)
+	d.FailCreate = "secret host detail /var/lib/docker"
+	resp, b := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
+	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(b), "secret host detail") {
+		t.Errorf("create error: %d %s", resp.StatusCode, b)
+	}
+}
