@@ -111,6 +111,26 @@ After that an agent session has no AWS access of its own. For further
 cloud work either run the agent's commands yourself through the MFA role, or create a new key for a single session and delete it afterwards.
 The agent will not delete the key.
 
+## Before launch: decisions and letters only you can settle
+Everything is prepared; these need you, a lawyer, or the other party.
+
+- **Legal drafts.** `legal/` holds first drafts of the terms of service,
+  acceptable-use policy, privacy policy, data processing agreement, refund
+  policy and security disclosure policy. `legal/README.md` lists 62
+  decisions to make (for example: businesses only or consumers too, credit
+  expiry, liability cap, governing law) and the statements that describe
+  planned features and must be confirmed or removed before publishing.
+  Have a lawyer review them.
+- **Polar.** Send the message in `docs/payments-provider.md` before
+  submitting the account review.
+- **Apple.** If you want Macs cheaper than a day's lease per customer,
+  send the seven questions in `docs/legal.md` through Apple's licence
+  contact form.
+- **Mac hosts.** Bring-your-own-Mac costs us nothing. Our own hosts are
+  about 30 USD a day each and need your yes.
+- **Android.** Each device instance is 2 to 4 USD a day while running. Say
+  what total daily spend you allow for testing.
+
 ## Polar (needed before live payments)
 - [ ] Identity verification
 - [ ] Payout account
