@@ -10,5 +10,9 @@ The launch tagged the instance, its volume and its network interface
 (Project, Env, Owner, tenant, installation), required version 2 of the
 metadata service with hop limit 1, attached no instance role, and used the
 devices security group (no inbound, outbound limited to web, DNS and time).
-Afterwards no instance tagged Project=nulldevice was left running, and a
-launch request without tags was refused by the boundary.
+Afterwards no instance tagged Project=nulldevice was left running.
+
+Dry-run launches with the same image and subnet:
+  without tags:                      UnauthorizedOperation
+  instance, volume, interface tagged: UnauthorizedOperation
+(DryRunOperation means the request would have been allowed.)
