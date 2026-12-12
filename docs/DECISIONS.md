@@ -2,6 +2,12 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Owner decisions on budget, payments and pull requests
+- Android testing may spend at most 5 USD a day in total.
+- Payments: the owner reports that Polar is fine with the business. Get
+  that in writing before launch if it is not already.
+- Work may be split into separate pull requests from now on.
+
 ## 2026-12-12: Device instances: one shared security group, limited outbound
 All device instances share one security group. That is enough to keep
 customers apart, because a security group lets nothing in unless a rule
