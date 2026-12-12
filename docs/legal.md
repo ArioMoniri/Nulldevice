@@ -52,6 +52,20 @@ Not settled, and needing Apple's written answer or a lawyer:
 - Tart, the common tool for macOS virtual machines, now has a licence that
   forbids use in a competing commercial service.
 
+How one competitor presents it (NoMac, public pages read 2026-12-12): a
+macOS virtual machine per session from a shared pool of Macs, deleted on
+stop, billed by the minute with a one-minute minimum and "No 24-hour
+minimum"; iOS Simulators on Macs shared by several customers at once, each
+under its own unprivileged macOS user. Its terms limit use to software
+development and bind customers to Apple's macOS and Xcode licences. Its
+pages do not mention the 24-hour lease rule, the two-virtual-machine limit
+or any agreement with Apple, so they do not show how the model fits the
+licence. That others do it is not evidence that it is allowed. What is
+worth copying regardless: terms that restrict use to development and pass
+Apple's licences down, no public address and no machine-to-machine reach,
+signing keys kept server-side and never copied to a machine, a persistent
+encrypted drive separate from the throwaway machine.
+
 This changes the business model for the two Apple platforms: minimum
 purchase is a day of one Mac (about 30 USD of host cost for the cheapest
 current type), not a minute.

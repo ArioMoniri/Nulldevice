@@ -58,8 +58,10 @@ can be created while still `pending`, and `order.updated` fires alongside
 Credit rule for `order.paid`: require `status = paid`, `billing_reason =
 purchase`, and a known product ID; credit the amount that the **product**
 stands for in our own catalogue table (product ID to credit), not an
-amount read from the payload. Tax and discounts then cannot change how
-much credit is granted. The account comes from `metadata.account_id`,
+amount read from the payload. Tax then cannot change how much credit is
+granted. Discount codes must be switched off for the credit products (or
+the paid amount and currency checked against the price): otherwise a
+100 percent code would mint free credit. The account comes from `metadata.account_id`,
 checked against `customer.external_id`. If no account can be found, the
 event is stored as "unmatched" and raises an alert; it is never dropped
 and never guessed.
@@ -90,8 +92,14 @@ arrive more than once or out of order.
   constraint, in the **same database transaction** as the ledger entry. A
   duplicate insert means "already handled": respond 200 and do nothing.
 - A second guard on meaning: ledger entries have a unique key of
-  `(source, source_id, kind)`, for example `(polar, <order id>, topup)`, so
-  one order can never be credited twice even through different events.
+  `(kind, reference)`. A top-up is keyed by the order ID, a refund debit by
+  the **refund** ID and a dispute debit by the **dispute** ID, so one order
+  is credited once and each refund or dispute is debited once. (Keying
+  refunds by order ID would silently drop a second partial refund.)
+- Whatever the events say, the total taken back for one order is capped at
+  what that order granted: debit `min(amount, granted - already taken back)`.
+  This also stops a refund and a lost dispute on the same order from being
+  debited twice.
 - Do not depend on arrival order; decide from the `status` and amounts in
   the payload.
 - Respond within 10 seconds: do the transaction, respond 2xx, and leave

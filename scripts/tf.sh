@@ -13,11 +13,20 @@ AWS="${AWS_CLI:-aws}"
 TOFU="${TOFU:-tofu}"
 
 find_bucket() {
-  $AWS --region "$REGION" resourcegroupstaggingapi get-resources \
+  # Exactly one bucket may carry these tags. More than one means someone
+  # else in the account planted a look-alike; refuse rather than guess.
+  local found
+  found=$($AWS --region "$REGION" resourcegroupstaggingapi get-resources \
     --resource-type-filters s3:bucket \
     --tag-filters Key=Project,Values=nulldevice Key=Purpose,Values=tofu-state \
-    --query 'ResourceTagMappingList[0].ResourceARN' --output text 2>/dev/null \
-    | sed -n 's/^arn:aws:s3:::\(nulldevice-.*\)$/\1/p'
+    --query 'ResourceTagMappingList[].ResourceARN' --output text 2>/dev/null \
+    | tr '\t' '\n' | sed -n 's/^arn:aws:s3:::\(nulldevice-tfstate-[0-9a-f]*\)$/\1/p')
+  if [ "$(printf '%s\n' "$found" | grep -c .)" -gt 1 ]; then
+    echo "more than one bucket is tagged as the state bucket; set NULLDEVICE_STATE_BUCKET to the right one" >&2
+    return 1
+  fi
+  if [ -n "${NULLDEVICE_STATE_BUCKET:-}" ]; then found="$NULLDEVICE_STATE_BUCKET"; fi
+  printf '%s\n' "$found"
 }
 
 export TF_VAR_alarm_email="${NULLDEVICE_ALARM_EMAIL:-}"

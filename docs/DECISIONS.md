@@ -53,18 +53,19 @@ own fresh virtual machine; the customer never gets the Mac itself, because
 AWS's scrub between tenants takes hours. Everything is in
 `docs/security.md`.
 
-## 2026-12-12: Boundary tightened for EC2 and logs (drafted, owner applies)
-A review found the boundary let the role launch untagged machines, attach
-or snapshot other projects' disks, add routes in their networks and read
-their logs. The new `boundary-policy.json` has one ownership rule: a call
-that creates or builds on an EC2 resource is denied unless that resource
-is either being created with `Project=nulldevice` or already carries it.
-This covers machines, disks, snapshots and network resources in one
-statement. Log reading is limited to `nulldevice-*` groups. Statement names
-were shortened to stay under IAM's 6,144-character limit. Tested only in
-the policy simulator; the role cannot change its own boundary, so the owner
-applies it with `docs/owner/update-boundary.sh`. Known gaps are listed in
-`OWNER-TODO.md`. A dedicated account remains the only exact separation.
+## 2026-12-12: The boundary is an allow-list (drafted, owner applies)
+Two reviews of the boundary found the same weakness: it allowed whole
+services and then denied dangerous actions by name, and names were missed
+(replacing another project's root volume, tagging its encryption keys,
+buying reservations, creating audit trails, reading logs by export). A
+block-list cannot keep up with a service that has hundreds of actions. The
+boundary now allows only what Nulldevice uses and refuses the rest by
+default; the tag rules stay on top. KMS, alarms, new audit trails and the
+shared GitHub login provider are no longer reachable at all. Cost: each
+new need (for example a new EC2 action for a driver) is a boundary change
+the owner must apply. Tested only in the policy simulator, 54 cases; the
+role cannot change its own boundary. A dedicated account remains the only
+exact separation.
 
 ## 2026-12-12: Linux devices are containers for self-hosting, not for strangers
 The first Linux driver runs each device as a Docker container with memory,

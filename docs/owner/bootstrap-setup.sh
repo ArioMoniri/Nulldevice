@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ACCT=$(aws sts get-caller-identity --query Account --output text)
 TAGS='Key=Project,Value=nulldevice Key=Env,Value=dev Key=Owner,Value=fleet'
-render() { sed "s/ACCOUNT_ID/${ACCT}/g" "$1" > "/tmp/nulldevice-$1"; echo "file:///tmp/nulldevice-$1"; }
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+render() { sed "s/ACCOUNT_ID/${ACCT}/g" "$1" > "$TMPD/$1"; echo "file://$TMPD/$1"; }
 
 aws iam create-policy --policy-name nulldevice-boundary \
   --policy-document "$(render boundary-policy.json)" --tags $TAGS

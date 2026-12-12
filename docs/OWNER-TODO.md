@@ -5,12 +5,13 @@ holds account IDs, email addresses, keys or billing identifiers.
 
 ## Waiting on you now
 
-### 1. Apply the tightened boundary
-Why: the first boundary stopped the role from stopping, changing or
-deleting other projects' machines, but not from launching untagged ones,
-attaching or snapshotting their disks, adding routes in their networks, or
-reading their logs. The new version closes those. It matters most once
-real devices run in AWS.
+### 1. Apply the new boundary
+Why: two reviews found the first boundary too loose. It allowed every EC2,
+KMS, logging and audit-trail action and then tried to block the dangerous
+ones by name, which left holes (for example taking over another project's
+machine, or tagging one of its encryption keys and then using it). The new
+boundary works the other way round: **only the actions Nulldevice needs
+are allowed, and everything else is refused by default.**
 
 What to do, as an administrator (CloudShell works):
 
@@ -24,30 +25,34 @@ It publishes `boundary-policy.json` as a new version of
 `nulldevice-boundary` and changes nothing else. No cost. It prints the one
 command that switches back to the previous version.
 
-What it adds:
-- instances, Dedicated Hosts, volumes, snapshots, images, VPCs, subnets,
-  security groups, route tables, internet and NAT gateways, addresses, VPC
-  endpoints and launch templates must be tagged `Project=nulldevice` in the
-  same request that creates them. Volumes created by a launch count, so a
-  launch must tag its volumes too;
-- anything those calls build on (the subnet a machine launches into, the
-  volume behind a snapshot, the route table a route goes into) must already
-  carry the tag, so other projects' resources cannot be used;
-- attaching, associating, and reading the console or password are allowed
-  only on tagged resources;
-- log reading only in log groups named `nulldevice-*`.
+What the role can do afterwards:
+- read: describe EC2, read IAM, budgets, quotas, prices;
+- EC2: a fixed list of create actions, each of which must tag what it
+  creates `Project=nulldevice` and build only on tagged resources; change
+  or delete only tagged resources;
+- IAM: roles, policies and instance profiles named `nulldevice-*`, every
+  role carrying this boundary; never the boundary or the bootstrap role;
+- S3 buckets, log groups, budgets, topics and secrets named `nulldevice-*`.
 
-Checked before handing over: 23 cases in the IAM policy simulator
-(`docs/evidence/05-boundary-v2-simulation.txt`). It has not been applied or
-tried against live resources. Everything Nulldevice has built so far is
-tagged, so nothing existing is affected. After you apply it, tell the
-agent; it re-runs `scripts/verify-phase0.sh` to confirm.
+Gone entirely: KMS, creating or changing audit trails, alarms, reserved
+purchases, network interfaces, snapshot copies, the shared GitHub login
+provider, service-linked roles, anything not listed.
+
+Checked before handing over: 54 cases in the IAM policy simulator
+(`docs/evidence/05-boundary-v2-simulation.txt`). **It has not been applied
+or tried against live resources**, so something Nulldevice needs may turn
+out to be missing. After you apply it, tell the agent; it re-runs
+`scripts/verify-phase0.sh` and reports anything refused.
 
 Still open after this version:
-- the role may still be able to launch from another project's private
-  machine image (image and image-snapshot ARNs carry no account, so the
-  rules cannot tell a private one from a public one);
-- network interfaces created by a launch are not required to be tagged.
+- the role can read every IAM policy and role in the account (needed to
+  manage its own);
+- it can point the trust of a `nulldevice-*` role at any outside account
+  or repository. Such a role is still held by the boundary, but review new
+  roles;
+- a launch must tag its network interface and volumes, or it is refused.
+
+A separate AWS account remains the only exact separation.
 
 ### 2. Add services to the boundary when later phases need them
 The agent asks, naming the action and why; you add them as a new version of

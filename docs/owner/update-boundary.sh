@@ -20,9 +20,11 @@ if [ "$COUNT" -ge 5 ]; then
   aws iam delete-policy-version --policy-arn "$ARN" --version-id "$OLD"
 fi
 
-sed "s/ACCOUNT_ID/${ACCT}/g" boundary-policy.json > /tmp/nulldevice-boundary.json
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+sed "s/ACCOUNT_ID/${ACCT}/g" boundary-policy.json > "$TMP"
 NEW=$(aws iam create-policy-version --policy-arn "$ARN" \
-  --policy-document file:///tmp/nulldevice-boundary.json --set-as-default \
+  --policy-document "file://$TMP" --set-as-default \
   --query PolicyVersion.VersionId --output text)
 echo "nulldevice-boundary is now at $NEW (was $PREV)."
 echo "To go back: aws iam set-default-policy-version --policy-arn <the policy ARN> --version-id $PREV"
