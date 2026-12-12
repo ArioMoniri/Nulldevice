@@ -8,6 +8,7 @@
         "ec2:Describe*",
         "iam:Get*",
         "iam:List*",
+        "iam:SimulateCustomPolicy",
         "sts:GetCallerIdentity",
         "tag:GetResources",
         "pricing:*",
@@ -137,7 +138,10 @@
       "Effect": "Deny",
       "Action": [
         "iam:CreateRole",
-        "iam:*RolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
         "iam:PutRolePermissionsBoundary"
       ],
       "Resource": "arn:aws:iam::ACCOUNT_ID:role/nulldevice-*",

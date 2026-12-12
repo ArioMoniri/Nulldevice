@@ -5,13 +5,17 @@ holds account IDs, email addresses, keys or billing identifiers.
 
 ## Waiting on you now
 
-### 1. Apply the new boundary
-Why: two reviews found the first boundary too loose. It allowed every EC2,
-KMS, logging and audit-trail action and then tried to block the dangerous
-ones by name, which left holes (for example taking over another project's
-machine, or tagging one of its encryption keys and then using it). The new
-boundary works the other way round: **only the actions Nulldevice needs
-are allowed, and everything else is refused by default.**
+### 1. Publish the boundary once more (small fix)
+The allow-list boundary was applied on 2026-12-12 and works: the live
+policy matched the repository, and 20 of 21 checks passed. The one failure
+was a mistake in the policy itself: a wildcard also refused *reading* the
+inline policy of a Nulldevice role, so the drift check could not run. The
+file is corrected (and now lets the role use the policy simulator, which
+only reads). Publish it again the same way. Nothing got looser except
+those two read-only actions.
+
+This correction could not be dry-run: the applied boundary refuses the
+simulator. The agent verifies after you publish.
 
 What to do, as an administrator (CloudShell works):
 
