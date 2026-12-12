@@ -1,8 +1,8 @@
 # Mac Dedicated Host quotas: current values and drafted requests
 
-Status: **approved by the owner on 2026-12-11, not yet submitted.** The
-agent's session blocked the submission; it goes in as soon as the owner
-allows that command, or the owner can run the commands below.
+Status: **submitted 2026-12-12.** All six requests (mac-m4 and mac2-m2 to 6
+in us-east-2, us-west-2 and us-east-1) have a support case open with AWS.
+No hosts were allocated. Request IDs are kept out of this repository.
 
 ## Current quotas (read 2026-12-11, Service Quotas, service `ec2`)
 

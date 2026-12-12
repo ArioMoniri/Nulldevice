@@ -5,20 +5,12 @@ holds account IDs, email addresses, keys or billing identifiers.
 
 ## Waiting on you now
 
-### 1. Activate the `Project` cost allocation tag
-Until this is done the four budgets count nothing and cannot alarm.
-Billing and Cost Management, then Cost allocation tags, select `Project`,
-Activate. The tag is already listed there as inactive. It can take up to 24
-hours to take effect, and budgets only see spend from then on. The
-Nulldevice role is not allowed to do this (the boundary lets it list the
-tags, not change them).
-
-What you will see afterwards: when spend tagged `Project=nulldevice` in a
-calendar month passes 100, 500, 1,000 or 2,500 USD, an email from AWS
-Budgets with the subject "AWS Budgets: nulldevice-monthly-<amount> has
-exceeded your alert threshold". AWS evaluates budgets a few times a day, so
-an alarm can lag real spend by 8 to 12 hours. No alarm could be shown
-firing during setup for these two reasons.
+### 1. Tighten the EC2 part of the boundary
+The boundary stops the role from stopping, changing or deleting untagged
+EC2 resources, but not from launching untagged instances, attaching or
+snapshotting other projects' volumes, adding routes in their networks, or
+reading their logs. Only you can apply a new boundary version; the agent
+drafts it on request.
 
 ### 2. Add services to the boundary when later phases need them
 The agent asks, naming the action and why; you add them as a new version of
@@ -31,6 +23,10 @@ You chose to keep one plain access key. Every few months: IAM, Users,
 claude.ai cloud environment, then delete the old key.
 
 ## Done
+- `Project` cost allocation tag activated (2026-12-12). Budgets count spend
+  from then on; AWS evaluates them a few times a day, so an alarm can lag
+  by 8 to 12 hours.
+- Mac host quota requests submitted (2026-12-12), cases open with AWS.
 - Decided 2026-12-11: no GuardDuty, no S3 account-level public access
   block, no second CloudTrail trail, one agent key stays (see
   `DECISIONS.md`). Mac host quota requests approved for submission.

@@ -137,5 +137,5 @@ Phase 2 and is tested only against Polar's sandbox.
 - No spending ceiling; budget alarms at 100, 500, 1,000 and 2,500 USD a month.
 
 ## Open
-- Mac Dedicated Host quota requests: the owner approved submitting them;
-  see `docs/mac-host-quota-requests.md` for their state.
+- The boundary's EC2 rules have gaps (see `OWNER-TODO.md`, step 1).
+- Mac Dedicated Host quota requests are with AWS, awaiting approval.
