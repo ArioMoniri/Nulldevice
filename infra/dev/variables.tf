@@ -64,3 +64,9 @@ variable "device_instance_types" {
   default     = ["t4g.nano", "t4g.micro", "t4g.small", "t4g.medium"]
   description = "Instance types the control plane may launch for devices."
 }
+
+variable "daily_budget_limits_usd" {
+  type        = list(number)
+  default     = [25, 75, 150, 300]
+  description = "One daily budget and alarm per amount. Two Mac hosts alone are about 60 USD a day."
+}

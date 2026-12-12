@@ -17,8 +17,8 @@ Nulldevice service. Contact for privacy matters: [contact email].
 the open-source Nulldevice software yourself, we receive no data from
 your installation and this policy does not apply.
 
-1.3. [DECISION P1: whether a data protection officer is required or
-appointed. If so: name the contact here.]
+1.3. We have no data protection officer. Write to [contact email] about
+privacy.
 
 ## 2. Two roles
 
@@ -49,7 +49,7 @@ is destroyed with the device.
 | Service logs | IP address of API and console requests, time, route, status, user agent | Your requests |
 | Resource use | CPU, memory, disk and bandwidth per device | Our infrastructure |
 | Support and reports | What you write to us, including abuse and security reports | You |
-| Screening | Result of sanctions screening of account name and country [DECISION P2: whether we screen ourselves, rely on the merchant of record, or both] | Us or a provider |
+| Screening | The merchant of record screens buyers against sanctions lists. We block sanctioned countries. We keep the result | The merchant of record and our systems |
 
 3.1. The audit log can still contain personal data, for example in a
 file path or an account name. We keep it short-lived and access-limited
@@ -58,12 +58,11 @@ for that reason.
 3.2. We do not use device content, the audit log or network metadata to
 train AI models, for advertising or for profiling for marketing.
 
-3.3. **Website.** [DECISION P3: cookies and analytics. Option A: only
-strictly necessary cookies, no analytics, no banner. Option B: analytics
-that set no cookies. Option C: analytics with consent.]
+3.3. **Website.** Our website uses only strictly necessary cookies. We
+use no analytics.
 
-3.4. **Marketing email.** [DECISION P4: none; or product news to
-customers with an unsubscribe link; or opt-in only.]
+3.4. **Marketing email.** We send no marketing email. We send only
+account and service messages.
 
 ## 4. Why we use it, and the legal basis
 
@@ -79,7 +78,6 @@ For people in the EEA and UK we rely on these bases under the GDPR.
 | Sanctions and export compliance | Account, screening, country | Legal obligation; legitimate interests |
 | Answer you and send service notices | Account, support | Contract; legitimate interests |
 | Plan capacity and improve reliability, using aggregates | Resource use, service logs | Legitimate interests |
-| Marketing, if any (3.4) | Email | Consent, or legitimate interests where allowed |
 
 4.1. You can object to processing based on legitimate interests. See
 section 9.
@@ -102,10 +100,10 @@ it.
 | Audit log | 90 days, then deleted |
 | Network flow metadata | 90 days, then deleted |
 | Service logs | 90 days, then deleted |
-| Account data | While the account is open, then [DECISION P6: period after closure, e.g. 30 days / 12 months] |
+| Account data | While the account is open, then deleted 30 days after closure |
 | Token hashes | Until the token is revoked or the account closed |
-| Ledger and purchase records | [DECISION P7: the tax and accounting period in [Operator's country], e.g. [5 / 10] years] |
-| Records of enforcement, abuse reports and disputes | [DECISION P8: e.g. 12 months / the limitation period for claims] |
+| Ledger and purchase records | 10 years |
+| Records of enforcement, abuse reports and disputes | 12 months |
 | Support messages | [period] |
 
 5.1. We may keep specific records longer while a dispute, an
@@ -113,7 +111,7 @@ investigation or a legal request about them is open.
 
 5.2. The ledger is append-only by design. When an account is closed we
 keep the entries but remove or detach the details that identify a person
-once the period in P6 ends, as far as tax law allows. [CONFIRM: that the
+once the 30 days after closure end, as far as tax law allows. [CONFIRM: that the
 software can do this.]
 
 ## 6. Who receives it
@@ -128,7 +126,8 @@ locations is at [link to sub-processor list].
 | Cloud infrastructure provider | Runs our servers, devices, storage and network | All categories, including device content | Our processor |
 | Merchant of record | Sells credit, takes payment, charges tax, handles refunds and disputes, screens buyers | Name, email, billing country and address, payment details, order history | Independent controller for the sale; its privacy policy applies |
 | Email delivery provider | Sends account and service email | Email address, message content | Our processor |
-| [Other, e.g. error tracking, support desk] [DECISION P9: whether any are used] | | | |
+
+We use no other providers.
 
 6.3. We also disclose data:
 
@@ -140,9 +139,8 @@ locations is at [link to sub-processor list].
 - to professional advisers and insurers, under confidentiality;
 - to a buyer of the business, under the same protections.
 
-6.4. We check legal requests and refuse those that are not valid.
-[DECISION P10: whether to promise to notify the customer of a request
-where the law allows.]
+6.4. We check legal requests and refuse those that are not valid. We
+tell you about a request for your data where the law allows.
 
 ## 7. Where it goes
 
@@ -151,19 +149,10 @@ operate it from **[Operator's country]**. Our providers may process data
 in other countries.
 
 7.2. If you are in the EEA, the UK or Switzerland, your data therefore
-leaves those areas. [Operator's country] and the United States are
-treated as follows: [DECISION P11: state the transfer mechanism for each
-leg, after legal advice. Expected: no adequacy decision for [Operator's
-country], so the European Commission's standard contractual clauses and
-the UK addendum apply between you and us (see the Data Processing
-Agreement); for our US providers, the EU-US Data Privacy Framework where
-they are certified, otherwise standard contractual clauses.]
+leaves those areas. We add no separate cross-border transfer clauses to
+our contract with you.
 
-7.3. You can ask for a copy of the safeguards at [contact email].
-
-7.4. The data protection law of [Operator's country] also applies to us.
-[DECISION P12: wording and any registration or transfer formalities
-required by [home-country data protection law].]
+7.3. The data protection law of [Operator's country] also applies to us.
 
 ## 8. How we protect it
 
@@ -204,9 +193,7 @@ one of our customers, that customer is the controller. Please contact
 them. If you write to us we pass the request to the customer where we
 can identify them.
 
-9.5. **California and other US states.** We do not sell or share
-personal information for advertising. [DECISION P13: whether US state
-privacy laws apply at our size, and any wording needed.]
+9.5. We do not sell or share personal information for advertising.
 
 ## 10. Representatives
 
@@ -216,8 +203,7 @@ privacy laws apply at our size, and any wording needed.]
   address].
 - UK representative: [UK representative name and address].
 
-[DECISION P14: appoint both before accepting EEA and UK customers, or
-confirm an exemption applies.]
+We appoint both before we take customers in the EEA and the UK.
 
 ## 11. Children
 

@@ -43,6 +43,9 @@ type Config struct {
 	// (default 32). Beyond either, the answer is 429.
 	RatePerMinute int
 	MaxInFlight   int
+	// MaxSpendPerDay caps what one account may spend in any 24 hours,
+	// in credit units, net of refunds. 0 means no cap.
+	MaxSpendPerDay int64
 }
 
 // Device is the public view of a device.
@@ -365,6 +368,11 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// below zero; unused whole minutes come back when the device ends.
 	price := s.cfg.Prices[req.Platform]
 	minutes := int64((ttl + time.Minute - 1) / time.Minute)
+	if price > 0 && s.overDaily(acct.ID, price*minutes) {
+		release()
+		fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+		return
+	}
 	if price > 0 {
 		err := s.cfg.Store.Post(accounts.Entry{Account: acct.ID, Kind: "usage", Amount: -price * minutes, Ref: id, Note: req.Platform, Minutes: minutes, Price: price})
 		if err != nil {
@@ -471,6 +479,10 @@ func (s *Server) handleExtend(w http.ResponseWriter, r *http.Request, d *device)
 	}
 	total := int64((newExpiry.Sub(d.CreatedAt) + time.Minute - 1) / time.Minute)
 	extra := total - d.minutes
+	if d.price > 0 && extra > 0 && s.overDaily(d.owner, d.price*extra) {
+		fail(w, http.StatusTooManyRequests, "this account's daily spending limit is reached; try again later or ask for a higher limit")
+		return
+	}
 	if d.price > 0 && extra > 0 {
 		ref := fmt.Sprintf("%s+%d", d.ID, total)
 		err := s.cfg.Store.Post(accounts.Entry{Account: d.owner, Kind: "extend", Amount: -d.price * extra, Ref: ref, Note: d.Platform})
@@ -950,6 +962,13 @@ func (s *Server) refund(account, deviceID string, amount int64, note string) {
 		s.mu.Unlock()
 		s.saveOwed()
 	}
+}
+
+// overDaily says whether spending cost now would take the account past
+// its limit for the last 24 hours.
+func (s *Server) overDaily(account string, cost int64) bool {
+	limit := s.cfg.MaxSpendPerDay
+	return limit > 0 && s.cfg.Store.SpentSince(account, time.Now().Add(-24*time.Hour))+cost > limit
 }
 
 // saveOwed writes the refunds still owed next to the ledger, so that a

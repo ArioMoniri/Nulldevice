@@ -16,8 +16,8 @@ Service.
 2. Credit can be spent only on Nulldevice. It is not money. It earns no
    interest and cannot be transferred or moved to another account.
 3. Your balance is shown by `GET /v1/account`, the `account` tool and
-   the console. [DECISION R1: state what one credit unit is worth, e.g.
-   one unit = one US cent, and the currency of refunds.]
+   the console. One credit unit is worth one US cent. Refunds are paid
+   in US dollars.
 4. Credit expires 12 months after your last purchase of credit. Each
    new purchase starts the 12 months again for your whole balance.
 
@@ -38,8 +38,8 @@ Service.
    systems were down.
 3. It does not apply to a device we stopped because of a breach of the
    Acceptable Use Policy.
-4. Mac reservations have a 24-hour minimum that is not returned. [As
-   decided under T11. Applies only if macOS is offered.]
+4. Mac devices follow the same rule. They are priced per minute and
+   have no minimum period.
 
 Example: you start a 30-minute device at 2 units per minute and pay 60
 units. You destroy it after 7 minutes and 20 seconds. Eight minutes have
@@ -56,19 +56,17 @@ started, so 16 units are used and 44 come back.
    as the merchant of record's rules provide.
 5. Refunds are requested at [contact email] from the account's email
    address. We aim to process them within [10] business days.
-   [DECISION R3: minimum refund amount, if any.]
+   There is no minimum refund amount.
 6. Promotional or free credit has no cash value and is not refunded.
 7. Credit that has expired is not refunded.
-8. Credit is spent in this order: [DECISION R4: promotional first, then
-   oldest paid credit first / other].
+8. Credit is spent in this order: promotional credit first, then the
+   oldest paid credit.
 
 ## 5. If something went wrong
 
 1. If you were charged for a device that never worked because of our
-   fault, write to [contact email] with the device ID. [DECISION R5:
-   goodwill credit. Option A: we return the charge as credit at our
-   discretion. Option B: we always return the charge for a device that
-   failed in its first [n] minutes through our fault.]
+   fault, write to [contact email] with the device ID. We may return
+   the charge as credit, at our discretion.
 2. We do not refund the cost of an agent's mistakes, loops or
    over-long lifetimes. Set a short lifetime and extend it; that is what
    the lifetime is for.
@@ -89,4 +87,5 @@ started, so 16 units are used and 44 come back.
 
 1. If we close the service or your account without a breach on your
    side, we refund all unused paid credit.
-2. If we close your account for breach: [as decided under T13].
+2. If we close your account for breach, we refund your unused paid
+   credit less the losses the breach caused us.

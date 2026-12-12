@@ -36,6 +36,38 @@ customer on a Mac at a time, and a full wipe before the next. No Mac host
 is allocated until the owner says yes to the cost (about 30 USD a day
 each).
 
+## 2026-12-12: Second round of owner decisions
+- The 36 remaining defaults for the legal documents are accepted as
+  proposed, with two changes: Macs are offered to customers before Apple
+  confirms in writing, and Mac pricing is per minute with no minimum.
+  Our reading stays that Apple's licence does not allow this without
+  written permission; the owner accepts that risk and is seeking the
+  permission.
+- No data protection officer; no cross-border transfer clauses; no
+  separate Turkish or US state privacy sections; Istanbul courts for all
+  customers. Ledger and tax records are kept 10 years (the longer of the
+  Turkish tax and commercial-code periods, as we understand them; an
+  accountant should confirm).
+- Two Mac hosts are approved (about 60 USD a day together, 24-hour
+  minimum each). They are allocated once AWS grants the quota, which is
+  still under review.
+
+## 2026-12-12: Guards against a runaway bill
+Outside the service: four daily AWS budget alarms (25, 75, 150, 300 USD a
+day) next to the monthly ones. They lag by hours. Inside the service,
+which acts at once: a hard limit on devices, a device limit per account,
+per-account limits on request rate and open requests, and a cap on what
+one account may spend in 24 hours (default 100 USD, settable). Customers
+pay before they use, so the remaining exposure is fraud on the payment
+side and our own bugs.
+
+## 2026-12-12: MCP over HTTP
+The control plane serves MCP at `/mcp`: one message per POST, one JSON
+answer, the account token as bearer token. No stream and no session, so
+it works with any harness and behind any proxy. Its tools call the API on
+the loopback address with the caller's token, so no rule is duplicated.
+See `connect.md`.
+
 ## 2026-12-12: The MCP server speaks both protocol revisions
 It answers the 2025-11-25 handshake and the 2026-07-28 form without a
 handshake (`server/discover`, a version named on each request; an unknown

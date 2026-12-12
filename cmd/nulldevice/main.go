@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -68,6 +69,7 @@ Server settings (environment):
   NULLDEVICE_MAX_DEVICES      default 10
   NULLDEVICE_RATE_PER_MINUTE  requests one account may make a minute, default 600
   NULLDEVICE_MAX_IN_FLIGHT    requests one account may have open at once, default 32
+  NULLDEVICE_MAX_SPEND_PER_DAY  most one account may spend in 24 hours, in credit units (US cents); default 10000, 0 for no limit
   NULLDEVICE_DEFAULT_TTL      seconds, default 600
   NULLDEVICE_MAX_TTL          seconds, default 3600
 `
@@ -249,6 +251,10 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	daily, err := envInt("NULLDEVICE_MAX_SPEND_PER_DAY", 10000)
+	if err != nil {
+		return err
+	}
 	maxDev, err := envInt("NULLDEVICE_MAX_DEVICES", 10)
 	if err != nil {
 		return err
@@ -316,22 +322,32 @@ func serve(ctx context.Context) error {
 		prices["linux"] = p
 	}
 	s, err := server.New(server.Config{
-		Store:         store,
-		AdminToken:    adminToken,
-		Prices:        prices,
-		MaxDevices:    maxDev,
-		DefaultTTL:    time.Duration(defTTL) * time.Second,
-		MaxTTL:        time.Duration(maxTTL) * time.Second,
-		MaxOutput:     1 << 20,
-		MaxFile:       64 << 20,
-		RatePerMinute: rate,
-		MaxInFlight:   inFlight,
+		Store:          store,
+		AdminToken:     adminToken,
+		Prices:         prices,
+		MaxDevices:     maxDev,
+		DefaultTTL:     time.Duration(defTTL) * time.Second,
+		MaxTTL:         time.Duration(maxTTL) * time.Second,
+		MaxOutput:      1 << 20,
+		MaxFile:        64 << 20,
+		RatePerMinute:  rate,
+		MaxInFlight:    inFlight,
+		MaxSpendPerDay: int64(daily),
 	}, linux)
 	if err != nil {
 		return err
 	}
 	addr := env("NULLDEVICE_LISTEN", "127.0.0.1:8080")
-	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	// MCP over HTTP sits next to the API; its tools call the API on the
+	// loopback address with the caller's own token.
+	self := addr
+	if host, port, err := net.SplitHostPort(addr); err == nil && (host == "" || host == "0.0.0.0" || host == "::") {
+		self = net.JoinHostPort("127.0.0.1", port)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/", s.Handler())
+	mux.Handle("/mcp", mcp.HTTPHandler("http://"+self))
+	hs := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.Sweep(ctx)
 	s.Reconcile(time.Now())
 	if err := store.Beat(time.Now()); err != nil {

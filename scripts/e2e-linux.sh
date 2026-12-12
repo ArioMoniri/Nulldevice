@@ -37,6 +37,9 @@ check "exit codes pass through"        "7" "$code"
 reply=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"device_exec","arguments":{"device_id":"'"$id"'","command":["echo","via mcp"]}}}' | "$bin" mcp)
 case "$reply" in *'via mcp'*'"isError":false'*) got=ok ;; *) got="$reply" ;; esac
 check "an agent can run a command over MCP" "ok" "$got"
+reply=$(curl -s -X POST "$NULLDEVICE_URL/mcp" -H "Authorization: Bearer $NULLDEVICE_TOKEN" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"device_exec","arguments":{"device_id":"'"$id"'","command":["echo","via http"]}}}')
+case "$reply" in *'via http'*'"isError":false'*) got=ok ;; *) got="$reply" ;; esac
+check "an agent can connect over HTTP with a URL and a token" "ok" "$got"
 check "the API refuses a call without a token" "401" "$(curl -s -o /dev/null -w '%{http_code}' "$NULLDEVICE_URL/v1/devices")"
 check "one container is running"       "1" "$(docker ps -q --filter label=nulldevice=1 | wc -l | tr -d ' ')"
 second=$("$bin" create linux 120)

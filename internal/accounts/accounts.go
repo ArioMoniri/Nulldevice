@@ -470,3 +470,21 @@ func (s *Store) LoadOwed() []Entry {
 	json.Unmarshal(b, &owed)
 	return owed
 }
+
+// SpentSince is what the account spent on devices since t, net of
+// refunds. Credit added by the operator does not count.
+func (s *Store) SpentSince(account string, t time.Time) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var spent int64
+	for _, e := range s.entries[account] {
+		if e.At.Before(t) {
+			continue
+		}
+		switch e.Kind {
+		case "usage", "extend", "refund":
+			spent -= e.Amount
+		}
+	}
+	return spent
+}

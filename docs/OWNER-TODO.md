@@ -127,8 +127,13 @@ Everything is prepared; these need you, a lawyer, or the other party.
   hosts and said you will get permission. Send the seven questions in
   `docs/legal.md` through Apple's licence contact form and keep the
   answer. The Mac driver stays switched off for customers until then.
-- **Mac hosts.** About 30 USD a day each, with a 24-hour minimum. None is
-  allocated until you say yes to a number of hosts.
+- **Mac hosts.** You approved two. They are allocated when AWS grants
+  the quota (the cases are still open); nothing for you to do unless AWS
+  asks you a question on the case.
+- **Legal drafts.** All but one decision is made. Left: a lawyer's read,
+  an accountant's confirmation of the 10-year record period, and eight
+  statements about planned features to confirm before publishing
+  (`legal/README.md`).
 - **Android.** Testing is capped at 5 USD a day in total (your decision).
 
 ## Polar (needed before live payments)

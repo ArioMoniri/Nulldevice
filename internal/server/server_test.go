@@ -676,3 +676,33 @@ func TestOwedRefundsSurviveARestart(t *testing.T) {
 		t.Errorf("paid refunds are still recorded as owed: %v", left)
 	}
 }
+
+// A stolen token or a runaway agent cannot spend without limit: each
+// account has a cap on what it may spend in 24 hours.
+func TestDailySpendIsCappedPerAccount(t *testing.T) {
+	ts, _, _ := newTest(t, func(c *Config) {
+		c.Prices = map[string]int64{"fake": 100}
+		c.MaxSpendPerDay = 250
+	})
+	id, tok := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":100000,"ref":"o"}`, nil)
+	resp, body := do(t, ts, "POST", "/v1/devices", tok, []byte(`{"platform":"fake","ttl_seconds":120}`))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("first device: %d %s", resp.StatusCode, body)
+	}
+	var dev Device
+	json.Unmarshal(body, &dev)
+	resp, body = do(t, ts, "POST", "/v1/devices", tok, []byte(`{"platform":"fake","ttl_seconds":60}`))
+	if resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), "daily") {
+		t.Errorf("second device (200 + 100 > 250): got %d %s", resp.StatusCode, body)
+	}
+	resp, _ = do(t, ts, "POST", "/v1/devices/"+dev.ID+"/extend", tok, []byte(`{"seconds":600}`))
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("extending past the cap: got %d", resp.StatusCode)
+	}
+	// What comes back as a refund does not count as spent.
+	do(t, ts, "DELETE", "/v1/devices/"+dev.ID, tok, nil)
+	if resp, body := do(t, ts, "POST", "/v1/devices", tok, []byte(`{"platform":"fake","ttl_seconds":60}`)); resp.StatusCode != http.StatusCreated {
+		t.Errorf("after the refund there is room again: got %d %s", resp.StatusCode, body)
+	}
+}

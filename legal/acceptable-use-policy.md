@@ -64,9 +64,9 @@ to get around another service's blocks or rate limits, or to evade a ban.
 
 **Resource abuse**
 
-2.10. Mine cryptocurrency, or run proof-of-work, proof-of-storage or
-similar workloads. [DECISION A1: ban mining only, or also validators and
-full nodes. Running a local test chain for development stays allowed.]
+2.10. Mine cryptocurrency, run a validator, or run proof-of-work,
+proof-of-storage or similar workloads. A local test chain for
+development is allowed.
 
 2.11. Use devices as general hosting: production services, public
 websites, file sharing, media streaming, game servers, or remote
@@ -150,9 +150,8 @@ launch], and never with live command-and-control traffic.
 is covered by the Security Disclosure Policy, not by this section. Read
 it first.
 
-3.4. [DECISION A2: whether permitted security testing against third
-parties under 3.1(b) needs advance notice to us, as some cloud providers
-require, or no notice.]
+3.4. Tell us at [contact email] before you start a security test
+against a third party under 3.1(b).
 
 3.5. Third parties' rules still apply. Permission from a target does not
 override our infrastructure provider's testing policy.
@@ -178,11 +177,9 @@ override our infrastructure provider's testing policy.
 sustained full CPU, connections to known mining pools, port-scan
 patterns and connection floods. [CONFIRM: planned, not yet built.]
 
-4.4. If we have a specific reason to suspect a serious breach, or a
-legal duty, we may inspect a running device or its network traffic as
-far as needed. We keep a record when we do. [DECISION A3: keep this
-right, limit it to legal orders and emergencies, or drop it and rely on
-metadata and suspension only.]
+4.4. We look inside a running device, or at the content of its network
+traffic, only on a legal order or in an emergency, and only as far as
+needed. We keep a record when we do.
 
 4.5. The Privacy Policy says how long these records are kept.
 
@@ -204,23 +201,18 @@ them in order.
 5.2. **We may act at once and without notice** when there is a risk to
 others, to the Service or to our standing with our providers. **For
 attacks on others (2.1 to 2.4), spam (2.7) and mining (2.10) we suspend
-the account at once, without notice.** [DECISION A4: for other,
-lower-risk breaches: no prior notice in any case, or notice "where
-practicable".]
+the account at once, without notice.** For other, lower-risk breaches
+we give notice before a suspension where practicable.
 
-5.3. **Repeat breaches.** If an attack, spam or mining happens again
-after a suspension, we close the account. [DECISION A5: the rest of the
-repeat-offender rule. Whether a repeat counts only within a period, for
-example [12] months; whether a repeat of other breaches also leads to
-closure; and whether the most serious breaches (for example 2.5, 2.17,
-2.18) lead to closure the first time.]
+5.3. **Repeat and serious breaches.** If an attack, spam or mining
+happens again after a suspension, we close the account. A repeat is a
+breach within 12 months of the earlier one. For a serious breach we
+close the account the first time.
 
 5.4. **Statement of reasons.** When we restrict your account we tell you
 what we did, why, on what facts and which rule, unless the law forbids
 us to say or the account exists only for abuse. You may contest the
-decision at [abuse email] within [6 months]; a person reviews it.
-[DECISION A6: the complaint process and deadlines needed if the EU
-Digital Services Act applies to us as a hosting provider.]
+decision at [abuse email] within 6 months. A person reviews it.
 
 5.5. Credit for devices stopped because of a breach is not returned. The
 Terms of Service say what happens to unused credit when an account is
@@ -243,21 +235,20 @@ us and to others.
   and your name and contact details (not required for reports of child
   sexual abuse material).
 
-6.3. Response times: [DECISION A7: stated targets. Example: we
-acknowledge within [1 business day]; reports of active attacks and of
-child sexual abuse material are handled within [24 hours].]
+6.3. Response times: we answer abuse reports within 1 business day. We
+answer reports of active attacks and of child sexual abuse material
+within 24 hours.
 
 6.4. We tell the reporter what we decided, where the law requires it.
 
-6.5. **Copyright.** Send copyright notices to [copyright agent name and
-address / abuse email]. [DECISION A8: register a DMCA agent with the US
-Copyright Office and publish the agent here, or handle copyright through
-the general abuse contact only.]
+6.5. **Copyright.** Send copyright notices to our DMCA agent,
+registered with the US Copyright Office: [copyright agent name and
+address].
 
 6.6. **Authorities and EU contact point.** Authorities may contact us at
 [contact email] in [languages]. Our legal representative in the EU is
-[EU legal representative]. [DECISION A9: whether a DSA legal
-representative is required and who it is.]
+[EU legal representative]. We appoint one before we take customers in
+the EU.
 
 6.7. To report a security weakness in Nulldevice itself, use the
 Security Disclosure Policy instead.

@@ -15,10 +15,8 @@ Version: [version]. Effective date: [date].
 processor acting for your own controller) and [Operator legal name],
 [registered address] ("we", the processor).
 
-1.2. It is part of the Nulldevice Terms of Service. [DECISION D1: how it
-is concluded. Option A: it applies automatically to every customer, with
-no signature. Option B: it applies when the customer accepts it in the
-console. Option C: signed copies on request only.]
+1.2. It is part of the Nulldevice Terms of Service. It applies
+automatically to every customer from sign-up. No signature is needed.
 
 1.3. It applies when device content includes personal data that is
 subject to the GDPR, the UK GDPR or another law that requires a contract
@@ -28,8 +26,7 @@ of this kind.
 billing and security-log data. The Privacy Policy covers that.
 
 1.5. If this agreement and the Terms of Service conflict about personal
-data in device content, this agreement wins. If the standard contractual
-clauses in section 11 conflict with either, the clauses win.
+data in device content, this agreement wins.
 
 ## 2. Details of the processing
 
@@ -81,8 +78,8 @@ device content yourself at any time while the device exists.
 
 4.4. **Help with your own duties.** We give reasonable help with
 security, breach notification, impact assessments and consultation with
-authorities, taking into account what we know. [DECISION D2: free, or
-charged at cost beyond a reasonable effort.]
+authorities, taking into account what we know. This help is free within
+reason. Beyond that we charge our cost.
 
 4.5. **Records.** We keep the records of processing that the law
 requires of a processor.
@@ -101,9 +98,8 @@ that appear unlawful.
 that match this agreement. We remain responsible for what they do.
 
 5.4. **Notice of change.** We announce a new or replaced sub-processor
-at least [DECISION D3: 14 / 30] days before it starts handling device
-content, by [email to the account address / a page you can subscribe
-to].
+at least 30 days before it starts handling device content, by email to
+the account address.
 
 5.5. **Objection.** You may object in that time on reasonable data
 protection grounds. If we cannot meet the objection, your remedy is to
@@ -161,12 +157,8 @@ the Nulldevice core, and answers to reasonable written questions.
 8.2. We hold no third-party audit report or certification at present.
 When we do, we will provide a summary on request under confidentiality.
 
-8.3. [DECISION D5: audit rights. Option A: documents and written answers
-only, plus what the standard contractual clauses require. Option B: in
-addition, one audit per 12 months, or after a breach, on [30] days'
-notice, in business hours, by you or an independent auditor bound by
-confidentiality, at your cost, without access to other customers' data
-or to our infrastructure provider's premises.]
+8.3. Audits are by documents and written answers only. There are no
+on-site audits.
 
 8.4. Audits of sub-processors are limited to what their terms allow. We
 pass on their audit reports where we may.
@@ -174,8 +166,7 @@ pass on their audit reports where we may.
 ## 9. International transfers
 
 9.1. We process device content in the United States, in the regions
-listed at [link]. [DECISION D6: whether to offer or commit to specific
-regions.]
+listed at [link]. We do not commit to a specific region.
 
 9.2. Our staff, in [Operator's country], can have administrative access
 to the systems that run devices. That access counts as a transfer.
@@ -186,50 +177,21 @@ covers the sub-processor.
 
 ## 10. Liability
 
-10.1. [DECISION D7: liability under this agreement. Option A: subject to
-the cap and exclusions in the Terms of Service. Option B: a separate,
-higher cap for data protection claims.] Nothing limits either party's
-liability to data subjects or authorities under the law or the standard
-contractual clauses.
+10.1. Liability under this agreement is subject to the same cap and
+exclusions as in the Terms of Service. There is no separate cap. Nothing
+limits either party's liability to data subjects or authorities under
+the law.
 
-## 11. Standard contractual clauses
+## 11. No added transfer clauses
 
-[DECISION D8: complete this section with a lawyer. The entries below are
-placeholders showing what must be chosen.]
+11.1. This agreement adds no standard contractual clauses and no other
+cross-border transfer clauses.
 
-11.1. **EEA.** Where you are subject to the GDPR and we receive personal
-data outside the EEA without an adequacy decision, the European
-Commission's standard contractual clauses of 4 June 2021 (Decision
-2021/914) are incorporated into this agreement:
+11.2. It adds no separate terms for other regimes, such as
+[home-country data protection law] or US state laws.
 
-- Module [Two (controller to processor)] and, where you are a processor,
-  Module [Three (processor to processor)];
-- Clause 7 (docking): [applies / does not apply];
-- Clause 9(a): [Option 2, general authorisation], notice period as in
-  5.4;
-- Clause 11 (independent dispute body): [does not apply];
-- Clause 17: governed by the law of [EU member state];
-- Clause 18: courts of [EU member state];
-- Annex I: the parties as in 1.1; the details in section 2; competent
-  supervisory authority [authority];
-- Annex II: Annex 2 of this agreement;
-- Annex III: Annex 3 of this agreement.
-
-11.2. **UK.** Where the UK GDPR applies, the UK International Data
-Transfer Addendum (version B1.0) is incorporated, with the tables
-completed from 11.1 and [neither party / importer / exporter] able to
-end it under its section 19.
-
-11.3. **Switzerland.** Where the Swiss Federal Act on Data Protection
-applies, the clauses in 11.1 apply with the adaptations required by the
-Swiss authority. [Confirm wording.]
-
-11.4. **Other laws.** [DECISION D9: whether to add terms for other
-regimes, including [home-country data protection law] and US state
-laws.]
-
-11.5. A transfer impact assessment for [Operator's country] and the
-United States is available on request. [DECISION D10: prepare one.]
+[Note for legal review: this is the owner's decision. A lawyer should
+confirm it for customers in the EU and the UK.]
 
 ## Annex 1. Parties and processing
 

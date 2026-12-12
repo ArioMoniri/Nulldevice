@@ -180,9 +180,8 @@ negative balance as a debt. Repeated disputes may lead to suspension or
 closure.
 
 7.12. **Price changes.** We may change prices. A change does not affect
-a device already running, or the amount of credit you hold. [DECISION
-T7: notice of price increases. Options: effective on publication; [14]
-or [30] days' notice.]
+a device already running, or the amount of credit you hold. We give at
+least 30 days' notice of a price increase, by email or in the console.
 
 7.13. **Taxes.** Prices exclude taxes unless stated. The merchant of
 record adds the tax that applies to your purchase.
@@ -267,13 +266,8 @@ everything you or your agents install on a device.
 
 ## 12. Apple software
 
-**This section applies only if and when we offer macOS or iOS Simulator
-devices. They are not offered until we say so on our website.**
-
-[DECISION T10: whether to offer Apple platforms at all before Apple's
-position is confirmed in writing, and on which of the open questions in
-`docs/legal.md` to wait. This section is written for the conservative
-model: one whole Mac, one customer, at least 24 hours.]
+**This section applies to macOS and iOS Simulator devices. To use them
+you must accept Apple's macOS and Xcode licence terms.**
 
 12.1. macOS and the iOS Simulator run on Apple hardware under Apple's
 macOS Software License Agreement, including its terms on "Leasing for
@@ -288,10 +282,9 @@ the Xcode and Apple SDKs Agreement, as published at
 links]. We record your acceptance. You are bound by those terms directly,
 as if you were the licensee of that copy.
 
-12.3. **A whole Mac, for at least 24 hours.** You reserve one whole Mac.
-The minimum reservation is 24 consecutive hours. It cannot be shortened,
-and ending early does not return the minimum. Within the reservation you
-may start and stop as many sessions as you like.
+12.3. **A whole Mac.** You reserve one whole Mac. There is no minimum
+period. Within the reservation you may start and stop as many sessions
+as you like.
 
 12.4. **Sole use.** During the reservation you have sole and exclusive
 use and control of that Mac and the Apple software on it. Nobody else is
@@ -318,11 +311,9 @@ may not ask us to disable Apple's security features.
 12.9. **After the reservation.** The Mac is wiped before anyone else
 uses it. The wipe can take hours and nothing can be recovered.
 
-12.10. **Billing.** [DECISION T11: how Mac reservations are priced.
-Option A: a fixed price per reserved day, paid up front. Option B: per
-minute of the reservation with a 24-hour minimum paid up front. The
-general rule in section 7.6 (unused minutes returned) does not apply to
-the 24-hour minimum.]
+12.10. **Billing.** A Mac is priced per minute, like other devices.
+There is no minimum period. Section 7.6 applies: unused whole minutes
+are returned.
 
 12.11. If Apple's terms and these terms conflict about Apple software,
 Apple's terms win. If Apple changes its terms, or tells us this offer is
@@ -348,9 +339,8 @@ a way to contest the decision. The Acceptable Use Policy describes this.
 fraud, or if we must by law. We may also close it for any other reason
 on [30] days' notice.
 
-13.5. [DECISION T12: inactive accounts. Options: never closed; closed
-after [24] months without use or top-up, after [two] email reminders,
-with unused paid credit refunded or handled as local law requires.]
+13.5. **Inactive accounts.** We do not close an account because it is
+not used. Credit still expires as section 7.8 says.
 
 13.6. **We may stop offering the Service,** or a platform, on [30] days'
 notice where we can. We then refund unused paid credit.
@@ -360,9 +350,7 @@ billing and log records for the periods in the Privacy Policy. Sections
 5, 7.10, 7.11, 10.3, 14, 15, 16 and 19 continue to apply.
 
 13.8. If we close your account for a serious breach, fraud or sanctions,
-[DECISION T13: unused paid credit is refunded anyway / is refunded less
-our losses from the breach / is withheld where the law allows or
-requires].
+we refund your unused paid credit less the losses it caused us.
 
 ## 14. No service level, no warranty
 
@@ -436,7 +424,8 @@ region under comprehensive sanctions.
 17.3. You will not use the Service from such a place, for such a person,
 or to move software or technology in breach of export law.
 
-17.4. We block access from those places and may screen customer names.
+17.4. We block access from those places. The merchant of record screens
+buyers.
 We may refuse or close an account to comply. The current list of blocked
 countries and regions is published on our website at [link to list of
 blocked countries]. We update it when the law changes.
@@ -445,7 +434,7 @@ blocked countries]. We update it when the law changes.
 
 18.1. We may change these terms. We post the new version with its date
 and, for a change that matters, tell you by email or in the console at
-least [DECISION T17: 14 / 30] days before it takes effect.
+least 30 days before it takes effect.
 
 18.2. Changes needed for law, security or a new feature may take effect
 at once.
@@ -457,9 +446,8 @@ after that date means you accept the change.
 ## 19. Governing law and disputes
 
 19.1. These terms are governed by the law of Türkiye. Disputes go to
-the courts of Istanbul, Türkiye. [Note for legal review: a lawyer should
-confirm that this choice of law and courts suits customers outside
-Türkiye.]
+the courts of Istanbul, Türkiye. This applies to customers outside
+Türkiye too.
 
 19.2. Before any formal step, each of us will try for [30] days to
 settle a dispute by writing to the other.
@@ -485,8 +473,8 @@ infrastructure provider.
 20.6. **Notices.** We write to the email on your account. Write to us at
 [contact email] or [registered address].
 
-20.7. **Language.** [DECISION T19: whether the English text governs, or
-a version in the language of [Operator's country].]
+20.7. **Language.** These terms are in English. The English text
+governs. Any translation is for convenience only.
 
 20.8. **Open source.** Nothing here limits your rights under the
 Apache-2.0 licence to the Nulldevice source code.

@@ -48,8 +48,10 @@ To use the CLI from your own shell instead, build it (Go 1.24):
 `go build -o nulldevice ./cmd/nulldevice`. It talks to
 `http://127.0.0.1:8080` unless `NULLDEVICE_URL` says otherwise.
 
-**For an AI agent**, register `nulldevice mcp` as an MCP server (stdio)
-with `NULLDEVICE_TOKEN` (and `NULLDEVICE_URL` if needed). Tools:
+**For an AI agent**, there are three ways in; see `docs/connect.md`:
+MCP over HTTP (a URL and a token, nothing to install: `POST /mcp`), MCP
+over stdio (`nulldevice mcp` with `NULLDEVICE_TOKEN`, and `NULLDEVICE_URL`
+if needed), or the plain HTTP API. Tools:
 `device_create`, `device_exec` (with working directory, environment and a
 background mode for servers), `device_write_file`, `device_read_file`,
 `device_list_dir`, `device_list`, `device_extend`, `account`,

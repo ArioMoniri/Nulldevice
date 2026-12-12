@@ -58,114 +58,101 @@ read the result.
 - [x] **T6** Negative balance after a chargeback: blocks use until
       settled. Not pursued as a debt (Terms 7.11, Refund policy 6).
 - [x] **T14** Liability cap: what the customer paid in the last 12
-      months (Terms 15.3). Whether data protection claims get a separate
-      cap is still open as D7.
+      months (Terms 15.3). Data protection claims fall under the same
+      cap (D7).
 - [x] **T16** Sanctioned countries are blocked. The list is published on
       the site, not written into the terms (Terms 17.4).
-- [x] **T18** Governing law and courts: Türkiye, Istanbul (Terms 19.1).
-      A lawyer should confirm this suits foreign customers.
+- [x] **T18** Governing law and courts: Türkiye, Istanbul, for
+      customers outside Türkiye too (Terms 19.1).
 - [x] **P5** Audit log, network flow metadata and service logs are kept
       90 days (Privacy 5).
 - [x] **D4** Breach notice to customers: within 72 hours (DPA 6.1). Note
       for the lawyer: the customer has 72 hours of its own.
-- [x] **A4, A5 (in part)** Attacks, spam and mining: suspended at once
-      without notice; the account is closed on a repeat (AUP 5.2, 5.3).
-      The rest of A4 and A5 is still open below.
+- [x] **A4** Attacks, spam and mining: suspended at once without
+      notice. Lower-risk breaches: notice before suspension where
+      practicable (AUP 5.2).
+- [x] **A5** A repeat of an attack, spam or mining closes the account.
+      "Repeat" means within 12 months. Serious breaches close the
+      account the first time (AUP 5.3).
 - [x] **S1** Security reports: GitHub private advisories plus an email
       address (Security policy 2.1).
 - [x] **S5** No paid rewards for security reports (Security policy 4.5).
 
+- [x] **T7, T17** 30 days' notice before a price rise or a change to
+      the terms (Terms 7.12, 18.1).
+- [x] **T10** macOS and the iOS Simulator are offered now, without
+      waiting for Apple's written confirmation. Owner's decision.
+      Customers must accept Apple's macOS and Xcode licence terms (Terms
+      12).
+- [x] **T11** Mac pricing: per minute, no minimum period (Terms 12.3,
+      12.10, Refund policy 3).
+- [x] **T12** Inactive accounts are never closed. Credit still expires
+      (Terms 13.5).
+- [x] **T13** Closure for breach: unused paid credit is refunded less
+      our losses (Terms 13.8, Refund policy 7).
+- [x] **T19** Governing language: English (Terms 20.7).
+- [x] **A1** Crypto mining and validators are banned. Test chains are
+      allowed (AUP 2.10).
+- [x] **A2** Customers must tell us before security tests against third
+      parties (AUP 3.4).
+- [x] **A3** We look inside a running device only on a legal order or in
+      an emergency (AUP 4.4).
+- [x] **A6** Complaints about our decisions: open for 6 months, reviewed
+      by a person (AUP 5.4).
+- [x] **A7** Abuse reports answered in 1 business day; 24 hours for
+      attacks and child sexual abuse material (AUP 6.3).
+- [x] **A8** A US DMCA agent will be registered (AUP 6.5).
+- [x] **A9, P14** EU and UK representatives are appointed before we take
+      customers there (AUP 6.6, Privacy 10).
+- [x] **P1** No data protection officer (Privacy 1.3).
+- [x] **P2** Sanctions screening: by the merchant of record, plus our
+      country block (Privacy 3, Terms 17.4).
+- [x] **P3** Strictly necessary cookies only (Privacy 3.3).
+- [x] **P4** No marketing email (Privacy 3.4).
+- [x] **P6** Account data is deleted 30 days after closure (Privacy 5).
+- [x] **P7** Ledger and tax records are kept 10 years (Privacy 5).
+- [x] **P8** Enforcement, abuse and dispute records are kept 12 months
+      (Privacy 5).
+- [x] **P9** No other providers beyond those listed (Privacy 6.2).
+- [x] **P10** We tell customers about legal requests where the law
+      allows (Privacy 6.4).
+- [x] **P11, D8, D10** No cross-border transfer clauses are added.
+      Owner's decision. The standard contractual clauses placeholders
+      and the transfer impact assessment are gone (Privacy 7.2, DPA 11).
+      One "note for legal review" in DPA 11 asks a lawyer to confirm
+      this for EU and UK customers.
+- [x] **P12, D9, P13** No separate Turkish or US-state privacy sections
+      (Privacy 7.3, 9.5, DPA 11.2).
+- [x] **D1** The DPA applies automatically on sign-up (DPA 1.2).
+- [x] **D2** Help with data requests: free within reason, then at cost
+      (DPA 4.4).
+- [x] **D3** 30 days' email notice of new sub-processors (DPA 5.4).
+- [x] **D5** Audits by documents only (DPA 8.3).
+- [x] **D6** No region commitment (DPA 9.1).
+- [x] **D7** Liability: same cap as the Terms (DPA 10.1).
+- [x] **R1** One credit unit is one US cent. Refunds are in US dollars
+      (Refund policy 1).
+- [x] **R3** No minimum refund (Refund policy 4).
+- [x] **R4** Promotional credit is spent first, then the oldest paid
+      credit (Refund policy 4).
+- [x] **R5** Goodwill credit is at our discretion (Refund policy 5).
+- [x] **S2, S7** No PGP key and no signed `security.txt` (Security
+      policy 2.2, 7).
+- [x] **S3** Reports acknowledged in 3 business days, assessed in 10
+      (Security policy 4.1).
+- [x] **S4** Good-faith researchers are not pursued (Security policy
+      4.4).
+- [x] **S6** Public disclosure after 90 days (Security policy 5.1).
+
 ## Decisions still open
 
-Each item is marked `[DECISION ...]` in the document named. Several
-repeat across documents; decide once.
-
-### Terms of service
-
-- [ ] **T7** Notice of price increases: none, 14 or 30 days.
-- [ ] **T10** Whether to offer macOS and the iOS Simulator at all before
-      Apple's position is confirmed in writing.
-- [ ] **T11** Mac pricing: fixed price per reserved day, or per minute
-      with a 24-hour minimum paid up front.
-- [ ] **T12** Inactive accounts: never closed, or closed after a period
-      with reminders and refund.
-- [ ] **T13** Unused credit when we close an account for breach, fraud
-      or sanctions: refund, refund less losses, or withhold.
-- [ ] **T17** Notice of changes to the terms: 14 or 30 days.
-- [ ] **T19** Governing language.
-
-### Acceptable use policy
-
-- [ ] **A1** Crypto: ban mining only, or validators and full nodes too.
-- [ ] **A2** Whether permitted third-party security testing needs
-      advance notice to us.
-- [ ] **A3** Whether we keep a right to inspect a running device on
-      specific suspicion, limit it to legal orders, or drop it.
-- [ ] **A4** Suspension for breaches other than attacks, spam and
-      mining: never any prior notice, or notice where practicable.
-- [ ] **A5** Rest of the repeat-offender rule: the period in which a
-      repeat counts, whether a repeat of other breaches also closes the
-      account, and which breaches close it the first time.
-- [ ] **A6** Statement-of-reasons and complaint process, and deadlines,
-      if the EU Digital Services Act applies.
-- [ ] **A7** Abuse response-time targets.
-- [ ] **A8** Register a DMCA agent, or use the general abuse contact.
-- [ ] **A9** Whether an EU legal representative under the DSA is needed,
-      and who.
-
-### Privacy policy
-
-- [ ] **P1** Data protection officer: required or not.
-- [ ] **P2** Sanctions screening: ourselves, the merchant of record, or
-      both.
-- [ ] **P3** Website cookies and analytics.
-- [ ] **P4** Marketing email: none, customers with opt-out, or opt-in.
-- [ ] **P6** Retention of account data after closure.
-- [ ] **P7** Retention of ledger and purchase records (tax period).
-- [ ] **P8** Retention of enforcement, abuse and dispute records.
-- [ ] **P9** Any other providers (error tracking, support desk).
-- [ ] **P10** Whether to promise customers notice of legal requests.
-- [ ] **P11** Transfer mechanism for each leg (customer to operator's
-      country; operator to US providers).
-- [ ] **P12** Wording and formalities under the operator's home data
-      protection law.
-- [ ] **P13** Whether US state privacy laws apply.
-- [ ] **P14** Appoint EU and UK representatives (GDPR Article 27).
+**1 decision is still open.** It is marked `[DECISION ...]` in the
+document named.
 
 ### Data processing agreement
 
-- [ ] **D1** How the DPA is concluded: automatic, click-accept, or
-      signed on request.
-- [ ] **D2** Assistance: free, or at cost beyond a reasonable effort.
-- [ ] **D3** Notice of new sub-processors: 14 or 30 days; channel.
-- [ ] **D5** Audits: documents only, or on-site once a year on notice.
-- [ ] **D6** Whether to commit to specific regions.
-- [ ] **D7** Liability: under the general cap, or a separate one.
-- [ ] **D8** Standard contractual clauses: modules, docking clause,
-      governing law and courts, supervisory authority; UK addendum;
-      Swiss adaptations.
-- [ ] **D9** Terms for other regimes (home-country law, US states).
-- [ ] **D10** Prepare a transfer impact assessment.
 - [ ] **D11** Whether the "planned" list is part of the signed annex or
       only on the security page.
-
-### Refund and credit policy
-
-- [ ] **R1** What one credit unit is worth; refund currency.
-- [ ] **R3** Minimum refund amount.
-- [ ] **R4** Order in which promotional and paid credit is spent.
-- [ ] **R5** Goodwill credit for devices that failed through our fault:
-      discretionary, or a fixed rule.
-- (Repeats T11, T13.)
-
-### Security disclosure policy
-
-- [ ] **S2** Publish a PGP key for email reports or not.
-- [ ] **S3** Response-time targets.
-- [ ] **S4** Safe-harbour wording, checked under the operator's home
-      law.
-- [ ] **S6** Default disclosure period (for example 90 days).
-- [ ] **S7** Sign `security.txt` or not.
 
 ## Facts to confirm before publishing
 
@@ -192,7 +179,8 @@ sentence until it is true.
       restricted list includes "VPN, VPS & VDS services"), and the
       description of its role (Terms 7.3, Refund policy) matches its
       terms.
-- [ ] Apple has been notified in advance, if macOS is offered.
+- [ ] Apple has been notified. macOS is offered without waiting for
+      Apple's written confirmation (T10).
 
 ## Which lawyer gets which question
 
@@ -205,7 +193,7 @@ sections each one should read.
 | **Microsoft licensing specialist** | Does an agent's session count as "admin purposes" for Remote Desktop? Is the Windows Server, licence-included, one-customer-per-instance model correctly described? | Terms 11.3 |
 | **US counsel** | Sanctions and export screening duties for a non-US operator on US infrastructure; which places to block; what the merchant of record's screening covers. DMCA agent and safe harbour. | Terms 17; AUP 2.23, 6.5; T16, A8, P2 |
 | **EU and UK counsel** | DSA status as a hosting provider, notice-and-action, statements of reasons, legal representative. Whether the business-only rule (no consumers) is worded well enough, and what applies if a consumer buys anyway. Whether closed-loop credit sold through a merchant of record stays outside e-money rules. GDPR representatives, SCCs, the DPA. Enforceability of the liability cap, the indemnity and the choice of Turkish law and Istanbul courts against customers in the EU and UK. | Terms 7, 8, 15, 16, 19; AUP 5, 6; Privacy policy; DPA; T1, T4, T14, T18, A6, A9, P11, P14, D4, D8 |
-| **Home-country counsel (operator's jurisdiction; see `docs/legal.md`)** | Data protection: cross-border transfer rules and registration. Payment services law and prepaid credit. Hosting-provider status and duties. Tax on merchant-of-record payouts. Governing law and language of the contract; credit expiry and refund rules; record retention periods; whether the security safe harbour can be promised. | Terms 7, 19, 20.7; Privacy 5, 7.4; T4, T18, T19, P7, P12, S4 |
+| **Home-country counsel (operator's jurisdiction; see `docs/legal.md`)** | Data protection: cross-border transfer rules and registration. Payment services law and prepaid credit. Hosting-provider status and duties. Tax on merchant-of-record payouts. Governing law and language of the contract; credit expiry and refund rules; record retention periods; whether the security safe harbour can be promised. | Terms 7, 19, 20.7; Privacy 5, 7.3; T4, T18, T19, P7, P12, S4 |
 
 ## Not covered by these drafts
 
@@ -214,8 +202,9 @@ that drafting cannot settle:
 
 - Written acceptance from the merchant of record, and advance notice to
   Apple.
-- The open Apple questions above; section 12 assumes the conservative
-  model.
+- The open Apple questions above. Section 12 no longer follows the
+  conservative model: macOS is offered per minute with no minimum
+  period (T10, T11).
 - Repository documents: NOTICE, trademark note, contributor sign-off
   (DCO), third-party licence inventory.
 - Source-code obligations if a device image is ever handed to customers
@@ -223,4 +212,5 @@ that drafting cannot settle:
 - The operator's own tax position.
 - A stand-alone "abuse and DSA contact" page and a registered DMCA
   agent: the AUP has the wording and placeholders, not the appointment.
-- A transfer impact assessment (D10).
+  The agent and the EU and UK representatives must be in place before
+  the wording is published (A8, A9, P14).
