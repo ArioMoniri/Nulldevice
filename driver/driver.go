@@ -1,0 +1,60 @@
+// Package driver is the contract every platform implements. The control
+// plane knows nothing about containers, virtual machines or Macs; it talks
+// to a Driver. A self-hoster can add or drop platforms by registering
+// drivers.
+package driver
+
+import (
+	"context"
+	"errors"
+	"io"
+	"time"
+)
+
+// ErrNotFound is returned when a handle or a file does not exist.
+var ErrNotFound = errors.New("not found")
+
+// Spec describes the device a client asked for.
+type Spec struct {
+	// Image selects a variant of the platform (for Linux, a container
+	// image). Empty means the driver's default.
+	Image string
+}
+
+// ExecRequest is one command to run on a device.
+type ExecRequest struct {
+	Command []string      // argv; never passed through a shell by the driver
+	Stdin   []byte        // optional
+	Timeout time.Duration // 0 means the caller's context decides
+	// MaxOutput caps stdout and stderr separately. Extra output is dropped
+	// and Truncated is set.
+	MaxOutput int
+}
+
+// ExecResult is what a command produced.
+type ExecResult struct {
+	ExitCode  int
+	Stdout    []byte
+	Stderr    []byte
+	Truncated bool
+	TimedOut  bool
+}
+
+// Driver starts, drives and destroys devices of one platform.
+// Implementations must be safe for concurrent use.
+type Driver interface {
+	// Platform is the name clients use, for example "linux".
+	Platform() string
+	// Create starts a device and returns an opaque handle.
+	Create(ctx context.Context, spec Spec) (handle string, err error)
+	// Exec runs a command and waits for it. A non-zero exit code is a
+	// result, not an error.
+	Exec(ctx context.Context, handle string, req ExecRequest) (ExecResult, error)
+	// WriteFile stores r at an absolute path on the device.
+	WriteFile(ctx context.Context, handle, path string, r io.Reader) error
+	// ReadFile copies the file at an absolute path to w.
+	ReadFile(ctx context.Context, handle, path string, w io.Writer) error
+	// Destroy removes the device and everything on it. Destroying a
+	// device that is already gone is not an error.
+	Destroy(ctx context.Context, handle string) error
+}

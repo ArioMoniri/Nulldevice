@@ -50,3 +50,26 @@ jobs:
             tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
             tofu -chdir="$root" validate
           done
+
+  linux-device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Go toolchain matches go.mod
+        run: |
+          go version
+          test -z "$(gofmt -l .)"
+          go vet ./...
+
+      - name: Unit and driver tests (real container)
+        run: go test ./...
+
+      - name: End to end through the CLI and MCP server
+        run: scripts/e2e-linux.sh
+
+      - name: The control plane image builds
+        run: docker build -t nulldevice:ci .

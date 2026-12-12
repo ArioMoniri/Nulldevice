@@ -1,0 +1,10 @@
+PASS a device is created
+PASS commands run on Linux
+PASS files go in and come back
+PASS exit codes pass through
+PASS an agent can run a command over MCP
+PASS the API refuses a call without a token
+PASS one container is running
+PASS destroy removes the container
+PASS stopping the server leaves no device behind
+OK: Linux device works end to end

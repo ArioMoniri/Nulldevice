@@ -1,0 +1,22 @@
+# One command brings up the control plane with Linux devices on this
+# machine:
+#
+#   NULLDEVICE_TOKEN=$(openssl rand -hex 24) docker compose up --build
+#
+# The control plane starts devices through the Docker socket mounted
+# below. Access to that socket is root on this machine: run this only on a
+# machine you are willing to give to the control plane, and keep the port
+# bound to localhost unless you put TLS in front of it.
+services:
+  nulldevice:
+    build: .
+    environment:
+      NULLDEVICE_TOKEN: ${NULLDEVICE_TOKEN:?set NULLDEVICE_TOKEN to a long random value}
+      NULLDEVICE_LINUX_IMAGE: ${NULLDEVICE_LINUX_IMAGE:-debian:stable-slim}
+      NULLDEVICE_MAX_DEVICES: ${NULLDEVICE_MAX_DEVICES:-10}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    stop_grace_period: 30s

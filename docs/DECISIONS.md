@@ -2,6 +2,32 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Linux devices are containers for self-hosting, not for strangers
+The first Linux driver runs each device as a Docker container with memory,
+CPU and process limits. That is right for a self-hoster running their own
+agents on their own machine. It is not enough isolation to rent to
+strangers: containers share the host kernel, and the control plane needs
+the Docker socket. The hosted service will need a virtual-machine driver
+behind the same contract before it opens. Until then the Docker driver must
+not be exposed to untrusted users. Devices on the default Docker network
+can also reach the host's network, so on a cloud machine set
+`NULLDEVICE_DEVICE_NETWORK` to an isolated network.
+
+## 2026-12-12: One Go binary, standard library only
+The control plane, CLI and MCP server are one Go binary with no third-party
+modules: a single static file is easy to self-host and to drop onto a
+device later as the guest agent, and no dependencies means nothing for the
+cooldown check to chase. The Linux driver shells out to the `docker` CLI
+instead of importing Docker's client library for the same reason. Cost:
+some things are written by hand (JSON-RPC for MCP, the HTTP client).
+
+## 2026-12-12: Deliberately simple for now
+One shared bearer token, device state in memory, all devices destroyed when
+the control plane stops (so nothing is left running by accident). Accounts,
+durable state and metering come with Phase 2. The base images in the
+Dockerfile are pinned by digest, but the cooldown check does not look at
+image digests yet.
+
 ## 2026-12-11: One access key for the agent stays, for now
 The owner wants one plain access key, as in their other projects, instead
 of an MFA role and key retirement. So the single key of user

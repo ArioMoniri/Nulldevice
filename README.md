@@ -18,8 +18,40 @@ server and one prepaid balance cover five platforms:
 
 ## Status
 
-Early. Phase 0 (foundations) is in progress and there is nothing to run yet.
-[ROADMAP.md](ROADMAP.md) says what comes next and in what order.
+Early. Linux devices work on a single machine: the API, the CLI and the MCP
+server drive real containers. The other platforms, balances and the hosted
+service are not built yet. [ROADMAP.md](ROADMAP.md) has the order.
+
+## Try it
+
+Needs Docker.
+
+```sh
+export NULLDEVICE_TOKEN=$(openssl rand -hex 24)
+docker compose up --build -d
+
+export NULLDEVICE_URL=http://127.0.0.1:8080
+go build -o nulldevice ./cmd/nulldevice
+
+id=$(./nulldevice create linux 600)     # a Linux device for ten minutes
+./nulldevice exec "$id" -- uname -a
+./nulldevice push "$id" notes.txt /work/notes.txt
+./nulldevice pull "$id" /work/notes.txt -
+./nulldevice destroy "$id"
+```
+
+For an AI agent, register `nulldevice mcp` as an MCP server (stdio) with
+the same two environment variables. It offers `device_create`,
+`device_exec`, `device_write_file`, `device_read_file`, `device_list` and
+`device_destroy`.
+
+The HTTP API is the same thing underneath: `POST /v1/devices`,
+`POST /v1/devices/{id}/exec`, `PUT` and `GET /v1/devices/{id}/files?path=`,
+`DELETE /v1/devices/{id}`, all with `Authorization: Bearer <token>`.
+
+The control plane starts devices through the Docker socket, which is root
+on that machine. Run it on a machine you are willing to hand over, and keep
+the port on localhost unless TLS is in front of it.
 
 ## How it will work
 
@@ -48,6 +80,9 @@ code, not a fork of it.
 
 | Path | What |
 |---|---|
+| `cmd/nulldevice` | The one binary: control plane, CLI and MCP server |
+| `driver/` | The driver contract, the Linux (Docker) driver and a fake for tests |
+| `compose.yaml` | One-command self-hosting |
 | `ROADMAP.md` | Phases and the rules that hold in all of them |
 | `docs/DECISIONS.md` | What was decided and why |
 | `docs/owner/` | The permissions boundary that fences the project inside a shared cloud account |

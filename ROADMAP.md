@@ -37,9 +37,19 @@ own Mac; the docs will say so plainly.
   dependencies younger than the cooldown.
 - Payments integration design.
 
-## Phase 1: Linux devices
-Guest agent, driver contract, API, CLI and MCP server for short-lived Linux
-devices. First self-hosting path (Docker Compose).
+## Phase 1: Linux devices (in progress)
+Done: driver contract, Linux driver on Docker, HTTP API, CLI, MCP server,
+one-command self-hosting with Docker Compose, tests against real containers.
+
+Still to do:
+- Linux devices isolated strongly enough for strangers (virtual machines,
+  not containers) for the hosted service, and the guest agent that goes
+  with them.
+- Accounts and per-account tokens; today there is one shared token.
+- State that survives a restart; today the control plane keeps devices in
+  memory and destroys them all when it stops.
+- Screen access (screenshots, input) for graphical work.
+- The infrastructure module that deploys this into a self-hoster's cloud.
 
 ## Phase 2: prepaid balance
 Ledger with per-minute metering, credit top-ups through the payments
