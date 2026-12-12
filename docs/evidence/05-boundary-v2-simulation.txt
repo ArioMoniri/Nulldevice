@@ -1,0 +1,57 @@
+# Dry run of the allow-list boundary in the IAM policy simulator (nothing applied), 2026-12-12
+# implicitDeny = not on the allow-list; explicitDeny = allowed in general but refused by a rule.
+allowed       create a VPC tagged nulldevice                       ok
+explicitDeny  create an untagged VPC                               ok
+explicitDeny  allocate an untagged address                         ok
+allowed       new subnet in our VPC                                ok
+explicitDeny  new subnet in another project's VPC                  ok
+allowed       launch: new instance tagged                          ok
+explicitDeny  launch: new instance untagged                        ok
+explicitDeny  launch into another project's subnet                 ok
+allowed       launch from a public image                           ok
+explicitDeny  launch from another project's private image          ok
+allowed       launch from our own tagged image                     ok
+explicitDeny  volume from another project's snapshot               ok
+allowed       create a volume tagged nulldevice                    ok
+explicitDeny  snapshot an untagged volume                          ok
+allowed       snapshot our volume, new snapshot tagged             ok
+explicitDeny  new snapshot left untagged                           ok
+explicitDeny  add a route to another project's table               ok
+allowed       attach volume, both ours                             ok
+explicitDeny  attach another project's volume                      ok
+explicitDeny  stop another project's instance                      ok
+allowed       stop our instance                                    ok
+allowed       open a port on our security group                    ok
+explicitDeny  open a port on another project's security group      ok
+explicitDeny  read user data of another instance                   ok
+allowed       describe instances                                   ok
+implicitDeny  replace root volume of any instance                  ok
+implicitDeny  buy reserved instances                               ok
+implicitDeny  create a network interface                           ok
+implicitDeny  copy a snapshot                                      ok
+implicitDeny  read console password                                ok
+implicitDeny  tag a KMS key                                        ok
+implicitDeny  decrypt with any KMS key                             ok
+implicitDeny  create a CloudTrail trail                            ok
+implicitDeny  stop the account's trail                             ok
+implicitDeny  export another project's logs                        ok
+implicitDeny  read another project's logs                          ok
+allowed       read nulldevice logs                                 ok
+implicitDeny  read another project's bucket                        ok
+allowed       read the nulldevice state bucket                     ok
+implicitDeny  create an IAM user                                   ok
+implicitDeny  create an access key                                 ok
+implicitDeny  assume another role                                  ok
+implicitDeny  change another project's role                        ok
+explicitDeny  create a nulldevice role without the boundary        ok
+allowed       create a nulldevice role with the boundary           ok
+explicitDeny  publish a new boundary version                       ok
+explicitDeny  change the bootstrap role's trust                    ok
+allowed       read the boundary policy                             ok
+implicitDeny  delete the shared GitHub OIDC provider               ok
+implicitDeny  delete a service-linked role                         ok
+implicitDeny  change another project's budget                      ok
+allowed       change a nulldevice budget                           ok
+implicitDeny  create an alarm                                      ok
+allowed       request a quota increase                             ok
+# 0 unexpected

@@ -1,0 +1,17 @@
+# Region fence: calls outside us-east-2, us-west-2 and us-east-1 are denied
+# Recorded 2026-12-11 as role nulldevice-bootstrap. Account ID masked.
+
+$ aws ec2 describe-vpcs --region eu-central-1
+
+An error occurred (UnauthorizedOperation) when calling the DescribeVpcs operation: You are not authorized to p
+erform this operation. User: arn:aws:sts::XXXXXXXXXXXX:assumed-role/nulldevice-bootstrap/nulldevice-phase0 is 
+not authorized to perform: ec2:DescribeVpcs with an explicit deny in a permissions boundary: arn:aws:iam::XXXX
+XXXXXXXX:policy/nulldevice-boundary.$ aws sns list-topics --region ap-southeast-1
+
+An error occurred (AuthorizationError) when calling the ListTopics operation: User: arn:aws:sts::XXXXXXXXXXXX:
+assumed-role/nulldevice-bootstrap/nulldevice-phase0 is not authorized to perform: SNS:ListTopics on resource: 
+arn:aws:sns:ap-southeast-1:XXXXXXXXXXXX:* with an explicit deny in a permissions boundary: arn:aws:iam::XXXXXX
+XXXXXX:policy/nulldevice-boundary
+
+$ aws ec2 describe-vpcs --region us-east-2 --query length(Vpcs)
+2

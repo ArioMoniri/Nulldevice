@@ -1,0 +1,420 @@
+// Package accounts keeps who may use the service and what they have paid
+// and spent: accounts with hashed tokens, an append-only ledger, and an
+// append-only audit log. Everything lives in plain files in one directory,
+// so a self-hoster needs no database.
+package accounts
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+)
+
+var (
+	ErrDuplicate    = errors.New("this entry was already recorded")
+	ErrInsufficient = errors.New("insufficient balance")
+	ErrNoAccount    = errors.New("no such account")
+)
+
+// Account is one customer. Amounts everywhere are in credit units; what a
+// unit is worth is the operator's choice (the hosted service uses
+// thousandths of a US cent).
+type Account struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	TokenHash  string `json:"token_hash"`
+	MaxDevices int    `json:"max_devices"`
+	Disabled   bool   `json:"disabled,omitempty"`
+	// Managed marks the one account whose token comes from the server's
+	// environment. Only such an account is ever changed by Ensure.
+	Managed   bool      `json:"managed,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Entry is one line of the ledger. Positive amounts add credit. Kind and
+// Ref together identify an event, so recording it twice is refused.
+type Entry struct {
+	Account string `json:"account"`
+	Kind    string `json:"kind"`
+	Amount  int64  `json:"amount"`
+	Ref     string `json:"ref"`
+	Note    string `json:"note,omitempty"`
+	// For usage entries: what was paid for, so that a restart can work
+	// out what to give back for devices that died with the server.
+	Minutes int64     `json:"minutes,omitempty"`
+	Price   int64     `json:"price,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+type Store struct {
+	dir      string
+	mu       sync.Mutex
+	accounts map[string]*Account
+	balance  map[string]int64
+	entries  map[string][]Entry
+	seen     map[string]bool // account|kind|ref
+	ledger   *os.File
+	audit    *os.File
+	lock     *os.File
+}
+
+// Open loads (or starts) a store in dir.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, accounts: map[string]*Account{}, balance: map[string]int64{}, entries: map[string][]Entry{}, seen: map[string]bool{}}
+	if b, err := os.ReadFile(filepath.Join(dir, "accounts.json")); err == nil {
+		var list []*Account
+		if err := json.Unmarshal(b, &list); err != nil {
+			return nil, fmt.Errorf("accounts.json: %w", err)
+		}
+		for _, a := range list {
+			s.accounts[a.ID] = a
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	// One server per data directory: two would each keep their own idea
+	// of the balances.
+	var err error
+	if s.lock, err = os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	}
+	if err := lockFile(s.lock); err != nil {
+		s.lock.Close()
+		return nil, fmt.Errorf("the data directory %s is in use by another server: %w", dir, err)
+	}
+	lp := filepath.Join(dir, "ledger.jsonl")
+	if raw, err := os.ReadFile(lp); err == nil {
+		// A crash can leave half a line at the end. Cut it off, so the
+		// next entry does not get glued to it. Damage anywhere else is
+		// not something to guess about.
+		if cut := bytes.LastIndexByte(raw, '\n') + 1; cut != len(raw) {
+			if err := os.Truncate(lp, int64(cut)); err != nil {
+				return nil, err
+			}
+			raw = raw[:cut]
+		}
+		for n, line := range bytes.Split(raw, []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
+			var e Entry
+			if err := json.Unmarshal(line, &e); err != nil {
+				return nil, fmt.Errorf("ledger.jsonl line %d is damaged; refusing to start with a wrong balance", n+1)
+			}
+			if _, ok := s.accounts[e.Account]; !ok {
+				return nil, fmt.Errorf("ledger.jsonl line %d belongs to account %s, which is not in accounts.json; restore accounts.json rather than lose that credit", n+1, e.Account)
+			}
+			if s.seen[e.Account+"|"+e.Kind+"|"+e.Ref] {
+				continue // the same entry written twice counts once
+			}
+			s.apply(e)
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if s.ledger, err = os.OpenFile(lp, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+		return nil, err
+	}
+	if s.audit, err = os.OpenFile(filepath.Join(dir, "audit.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close releases the files and the lock on the directory.
+func (s *Store) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ledger.Close()
+	s.audit.Close()
+	s.lock.Close()
+}
+
+func (s *Store) apply(e Entry) {
+	s.balance[e.Account] += e.Amount
+	s.entries[e.Account] = append(s.entries[e.Account], e)
+	s.seen[e.Account+"|"+e.Kind+"|"+e.Ref] = true
+}
+
+func hash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+func random(prefix string, n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return prefix + hex.EncodeToString(b)
+}
+
+func (s *Store) save() error {
+	list := make([]*Account, 0, len(s.accounts))
+	for _, a := range s.accounts {
+		list = append(list, a)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
+	b, _ := json.MarshalIndent(list, "", "  ")
+	// Write, flush to disk, then swap in: a power cut leaves either the
+	// old file or the new one, never an empty one.
+	tmp := filepath.Join(s.dir, "accounts.json.tmp")
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(s.dir, "accounts.json")); err != nil {
+		return err
+	}
+	if d, err := os.Open(s.dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
+	return nil
+}
+
+// Create adds an account and returns its token. The token is shown once;
+// only its hash is kept.
+func (s *Store) Create(name string, maxDevices int) (Account, string, error) {
+	if name == "" || len(name) > 100 {
+		return Account{}, "", errors.New("name must be 1 to 100 characters")
+	}
+	if maxDevices <= 0 {
+		return Account{}, "", errors.New("max_devices must be positive")
+	}
+	token := random("nd_", 24)
+	a := &Account{ID: random("acct_", 8), Name: name, TokenHash: hash(token), MaxDevices: maxDevices, CreatedAt: time.Now().UTC()}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts[a.ID] = a
+	if err := s.save(); err != nil {
+		delete(s.accounts, a.ID)
+		return Account{}, "", err
+	}
+	return *a, token, nil
+}
+
+// Ensure makes sure the account whose token comes from the server's
+// environment exists and has that token. It only ever touches an account
+// it created itself; a customer's account with the same name is left
+// alone.
+func (s *Store) Ensure(name, token string, maxDevices int) (Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := hash(token)
+	for _, a := range s.accounts {
+		if a.Managed {
+			// An account switched off because the variable was removed has
+			// no token; setting the variable again switches it back on. A
+			// disable by the operator is left alone.
+			if a.TokenHash == "" {
+				a.Disabled = false
+			}
+			a.Name, a.TokenHash, a.MaxDevices = name, h, maxDevices
+			return *a, s.save()
+		}
+	}
+	a := &Account{ID: random("acct_", 8), Name: name, TokenHash: h, MaxDevices: maxDevices, Managed: true, CreatedAt: time.Now().UTC()}
+	s.accounts[a.ID] = a
+	return *a, s.save()
+}
+
+// DisableManaged turns off the environment's account. The server calls it
+// when the token variable is no longer set, so an old token stops working.
+func (s *Store) DisableManaged() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for _, a := range s.accounts {
+		if a.Managed && a.TokenHash != "" {
+			a.Disabled, a.TokenHash, changed = true, "", true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.save()
+}
+
+// Authenticate finds the enabled account a token belongs to.
+func (s *Store) Authenticate(token string) (Account, bool) {
+	if token == "" {
+		return Account{}, false
+	}
+	h := []byte(hash(token))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found *Account
+	for _, a := range s.accounts { // every account is compared, so timing tells nothing
+		if a.TokenHash != "" && subtle.ConstantTimeCompare(h, []byte(a.TokenHash)) == 1 {
+			found = a
+		}
+	}
+	if found == nil || found.Disabled {
+		return Account{}, false
+	}
+	return *found, true
+}
+
+func (s *Store) Get(id string) (Account, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return Account{}, false
+	}
+	return *a, true
+}
+
+func (s *Store) List() []Account {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Account, 0, len(s.accounts))
+	for _, a := range s.accounts {
+		out = append(out, *a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+func (s *Store) SetDisabled(id string, disabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return ErrNoAccount
+	}
+	a.Disabled = disabled
+	return s.save()
+}
+
+// RotateToken replaces an account's token and returns the new one.
+func (s *Store) RotateToken(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.accounts[id]
+	if !ok {
+		return "", ErrNoAccount
+	}
+	token := random("nd_", 24)
+	a.TokenHash = hash(token)
+	return token, s.save()
+}
+
+// Post records a ledger entry. It refuses a repeat of the same kind and
+// ref, and a debit that would take the balance below zero. The entry is on
+// disk before Post returns.
+func (s *Store) Post(e Entry) error {
+	if e.Kind == "" || e.Ref == "" {
+		return errors.New("kind and ref are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.accounts[e.Account]; !ok {
+		return ErrNoAccount
+	}
+	if s.seen[e.Account+"|"+e.Kind+"|"+e.Ref] {
+		return ErrDuplicate
+	}
+	bal := s.balance[e.Account]
+	if e.Amount < 0 && bal+e.Amount < 0 {
+		return ErrInsufficient
+	}
+	if e.Amount > 0 && bal > math.MaxInt64-e.Amount {
+		return errors.New("the balance would be larger than can be recorded")
+	}
+	e.At = time.Now().UTC()
+	b, _ := json.Marshal(e)
+	// If the write or the flush fails, take the line back out, so the
+	// file never holds half an entry or one we then report as failed.
+	before, serr := s.ledger.Seek(0, io.SeekEnd)
+	_, err := s.ledger.Write(append(b, '\n'))
+	if err == nil {
+		err = s.ledger.Sync()
+	}
+	if err != nil {
+		if serr == nil {
+			s.ledger.Truncate(before)
+		}
+		return err
+	}
+	s.apply(e)
+	return nil
+}
+
+func (s *Store) Balance(id string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.balance[id]
+}
+
+func (s *Store) Entries(id string) []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Entry(nil), s.entries[id]...)
+}
+
+// Audit appends one line saying who did what to which device. Values are
+// JSON-encoded, so nothing a caller sends can forge a line.
+func (s *Store) Audit(account, action, device, result string) {
+	if len(result) > 256 { // callers pass text chosen by customers
+		result = result[:256]
+	}
+	b, _ := json.Marshal(map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Keep one previous file: the log is fed by customers and must not
+	// be able to fill the disk the ledger lives on.
+	if fi, err := s.audit.Stat(); err == nil && fi.Size() > auditMax {
+		p := filepath.Join(s.dir, "audit.log")
+		s.audit.Close()
+		os.Rename(p, p+".1")
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			s.audit = f
+		}
+	}
+	s.audit.Write(append(b, '\n'))
+}
+
+const auditMax = 64 << 20
+
+// Unsettled returns the usage entries that have no refund yet: devices
+// that may have died with the server without getting their unused minutes
+// back.
+func (s *Store) Unsettled() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Entry
+	for acct, list := range s.entries {
+		for _, e := range list {
+			if e.Kind == "usage" && !s.seen[acct+"|refund|"+e.Ref] {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}

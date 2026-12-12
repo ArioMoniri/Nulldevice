@@ -1,0 +1,36 @@
+# One command brings up the control plane with Linux devices on this
+# machine:
+#
+#   NULLDEVICE_TOKEN=$(openssl rand -hex 24) docker compose up --build
+#
+# The control plane starts devices through the Docker socket mounted
+# below. Access to that socket is root on this machine: run this only on a
+# machine you are willing to give to the control plane, and keep the port
+# bound to localhost unless you put TLS in front of it.
+services:
+  nulldevice:
+    build: .
+    environment:
+      # One user: set NULLDEVICE_TOKEN. Several users: set
+      # NULLDEVICE_ADMIN_TOKEN and create accounts with `nulldevice admin`.
+      NULLDEVICE_TOKEN: ${NULLDEVICE_TOKEN:-}
+      NULLDEVICE_ADMIN_TOKEN: ${NULLDEVICE_ADMIN_TOKEN:-}
+      NULLDEVICE_PRICE_LINUX: ${NULLDEVICE_PRICE_LINUX:-}
+      NULLDEVICE_DATA_DIR: /data
+      NULLDEVICE_LINUX_IMAGE: ${NULLDEVICE_LINUX_IMAGE:-debian:stable-slim}
+      NULLDEVICE_MAX_DEVICES: ${NULLDEVICE_MAX_DEVICES:-10}
+      NULLDEVICE_ALLOWED_IMAGES: ${NULLDEVICE_ALLOWED_IMAGES:-}
+      NULLDEVICE_DEFAULT_TTL: ${NULLDEVICE_DEFAULT_TTL:-600}
+      NULLDEVICE_MAX_TTL: ${NULLDEVICE_MAX_TTL:-3600}
+      NULLDEVICE_DEVICE_NETWORK: ${NULLDEVICE_DEVICE_NETWORK:-bridge}
+      NULLDEVICE_DEVICE_DISK: ${NULLDEVICE_DEVICE_DISK:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - nulldevice-data:/data
+    restart: unless-stopped
+    stop_grace_period: 90s   # time to destroy every device before exit
+
+volumes:
+  nulldevice-data:

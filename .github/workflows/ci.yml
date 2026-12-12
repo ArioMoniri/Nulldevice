@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Actions are pinned to commit SHAs
+        run: scripts/check-pinned-actions.sh
+
+      - name: No credentials
+        run: scripts/check-secrets.sh
+
+      - name: No private details
+        run: scripts/check-no-private.sh
+
+      - name: Dependencies are older than the cooldown
+        run: scripts/check-cooldown.sh
+
+      - name: The checks themselves fail on bad samples
+        run: scripts/test-checks.sh
+
+      - name: Install OpenTofu (pinned, checksum verified)
+        run: |
+          . ci/tools.env
+          curl -fsSL -o /tmp/tofu.deb "https://packages.opentofu.org/opentofu/tofu/any/pool/any/main/t/tofu/tofu_${TOFU_VERSION}_amd64.deb"
+          echo "${TOFU_DEB_SHA256}  /tmp/tofu.deb" | sha256sum -c
+          sudo dpkg -i /tmp/tofu.deb
+
+      - name: Infrastructure code is formatted and valid
+        run: |
+          tofu fmt -check -recursive infra
+          for root in infra/state infra/dev; do
+            tofu -chdir="$root" init -backend=false -input=false -lockfile=readonly
+            tofu -chdir="$root" validate
+          done
+
+  linux-device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Go toolchain matches go.mod
+        run: |
+          go version
+          test -z "$(gofmt -l .)"
+          go vet ./...
+
+      - name: Unit and driver tests (real container)
+        run: go test -race ./...
+
+      - name: End to end through the CLI and MCP server
+        run: scripts/e2e-linux.sh
+
+      - name: The control plane image builds
+        run: docker build -t nulldevice:ci .
