@@ -250,3 +250,21 @@ func TestStructuredResultAndCancellation(t *testing.T) {
 		t.Errorf("no structured result: %v", res)
 	}
 }
+
+// A cancel that arrives too late must not swallow a result the caller
+// needs, such as the id of a device that now exists and is billed.
+func TestALateCancelStillGetsTheResult(t *testing.T) {
+	tools = append(tools, tool{Name: "test_deaf", Description: "x", InputSchema: obj(nil, nil),
+		call: func(ctx context.Context, _ *client.Client, _ map[string]any) (string, error) {
+			<-ctx.Done() // the work finished anyway
+			return "done", nil
+		}})
+	defer func() { tools = tools[:len(tools)-1] }()
+	r := talk(t,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"test_deaf","arguments":{}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}`,
+	)
+	if len(r) != 1 {
+		t.Fatalf("want the result despite the cancel, got %v", r)
+	}
+}

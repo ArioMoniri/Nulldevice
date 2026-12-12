@@ -14,10 +14,11 @@ import (
 )
 
 type Driver struct {
-	mu      sync.Mutex
-	next    int
-	devices map[string]map[string][]byte // handle -> path -> content
-	Created []driver.Spec
+	Collected int // times Collect was called
+	mu        sync.Mutex
+	next      int
+	devices   map[string]map[string][]byte // handle -> path -> content
+	Created   []driver.Spec
 	// FailDestroy makes the next n Destroy calls fail; FailCreate makes
 	// Create fail with that message.
 	FailDestroy int
@@ -125,4 +126,12 @@ func (d *Driver) Alive() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return len(d.devices)
+}
+
+// Collect counts how often the server asked for leftovers to be removed.
+func (d *Driver) Collect(context.Context) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.Collected++
+	return 0, nil
 }

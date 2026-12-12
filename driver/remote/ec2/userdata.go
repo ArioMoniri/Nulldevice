@@ -56,3 +56,8 @@ systemctl enable --now nulldevice-agent.service
 `, minutes, link, sha256, token, port)
 	}
 }
+
+// LinuxExtend is the command that moves a Linux device's switch-off timer.
+func LinuxExtend(ttl time.Duration) []string {
+	return []string{"sh", "-c", fmt.Sprintf("shutdown -c; shutdown -h +%d", int(ttl/time.Minute)+3)}
+}

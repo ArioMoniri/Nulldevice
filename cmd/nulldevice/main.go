@@ -322,6 +322,9 @@ func serve(ctx context.Context) error {
 	hs := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	s.Sweep(ctx)
 	s.Reconcile(time.Now())
+	if err := store.Beat(time.Now()); err != nil {
+		return err
+	}
 	go s.Run(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
@@ -490,5 +493,7 @@ func ec2Linux(installation string) (driver.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return remote.New("linux", prov), nil
+	d := remote.New("linux", prov)
+	d.ExtendCommand = ec2prov.LinuxExtend
+	return d, nil
 }

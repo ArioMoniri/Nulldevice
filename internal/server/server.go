@@ -786,15 +786,19 @@ func (s *Server) Reap(now time.Time) {
 // last known to be alive, not up to now: customers do not pay for our
 // outage. Without such a record it is charged up to now.
 func (s *Server) Reconcile(now time.Time) {
-	if beat := s.cfg.Store.LastBeat(); !beat.IsZero() && beat.Before(now) {
-		now = beat
-	}
+	restart, beat := now, s.cfg.Store.LastBeat()
 	for _, e := range s.cfg.Store.Unsettled() {
 		s.mu.Lock()
 		_, alive := s.devices[e.Ref]
 		s.mu.Unlock()
 		if alive || e.Minutes == 0 {
 			continue
+		}
+		// The alive record counts only if it was written after this
+		// charge; an older one says nothing about how long the device ran.
+		now := restart
+		if beat.After(e.At) && beat.Before(restart) {
+			now = beat
 		}
 		used := int64((now.Sub(e.At) + time.Minute - 1) / time.Minute)
 		if used < 1 {
@@ -811,6 +815,7 @@ func (s *Server) Reconcile(now time.Time) {
 func (s *Server) Run(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
+	var collected time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -819,6 +824,10 @@ func (s *Server) Run(ctx context.Context) {
 			s.Reap(now)
 			if err := s.cfg.Store.Beat(now); err != nil {
 				log.Printf("could not record that the service is alive: %v", err)
+			}
+			if now.Sub(collected) >= time.Minute {
+				collected = now
+				s.Collect(ctx)
 			}
 		}
 	}
@@ -903,6 +912,25 @@ func (s *Server) Sweep(ctx context.Context) {
 				log.Printf("sweep %s: %v", name, err)
 			} else if n > 0 {
 				log.Printf("sweep %s: removed %d device(s) left by a previous run", name, n)
+			}
+		}
+	}
+}
+
+// Collect asks every driver that can to remove machines it does not know:
+// leftovers of a crash that the sweep at start could not remove, or a
+// machine whose tenant stopped it from switching itself off.
+func (s *Server) Collect(ctx context.Context) {
+	for name, drv := range s.drivers {
+		if c, ok := drv.(driver.Collector); ok {
+			cctx, cancel := context.WithTimeout(ctx, time.Minute)
+			n, err := c.Collect(cctx)
+			cancel()
+			if err != nil {
+				log.Printf("collect %s: %v", name, err)
+			}
+			if n > 0 {
+				log.Printf("collect %s: removed %d machine(s) nobody was using", name, n)
 			}
 		}
 	}

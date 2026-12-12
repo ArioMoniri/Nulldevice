@@ -58,3 +58,9 @@ variable "agent_port" {
   default     = 7070
   description = "Port the guest agent listens on inside a device instance."
 }
+
+variable "device_instance_types" {
+  type        = list(string)
+  default     = ["t4g.nano", "t4g.micro", "t4g.small", "t4g.medium"]
+  description = "Instance types the control plane may launch for devices."
+}

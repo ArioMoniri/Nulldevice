@@ -207,10 +207,13 @@ func (p *Provisioner) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var failed error
 	for _, id := range ids {
-		if p.Release(ctx, id) == nil {
-			n++
+		if err := p.Release(ctx, id); err != nil {
+			failed = err
+			continue
 		}
+		n++
 	}
-	return n, nil
+	return n, failed
 }

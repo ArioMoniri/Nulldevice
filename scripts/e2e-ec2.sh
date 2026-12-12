@@ -70,6 +70,8 @@ check "the control plane can reach it"         "200" "\$(curl -s -m 5 -o /dev/nu
 check "a device has no AWS credentials"        "404" "\$(\$nd exec "\$a" -- sh -c 't=\$(curl -s -m 3 -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token); curl -s -m 3 -o /dev/null -w "%{http_code}" -H "X-aws-ec2-metadata-token: \$t" http://169.254.169.254/latest/meta-data/iam/security-credentials/')"
 check "a device can reach the web"             "ok" "\$(\$nd exec "\$a" -- sh -c 'curl -s -m 10 -o /dev/null https://aws.amazon.com && echo ok || echo no')"
 check "a device cannot use other ports"        "blocked" "\$(\$nd exec "\$a" -- sh -c 'timeout 5 bash -c "</dev/tcp/smtp.gmail.com/25" 2>/dev/null && echo open || echo blocked')"
+\$nd extend "\$a" 1800 >/dev/null
+check "extending moves the switch-off timer"   "later" "\$(\$nd exec "\$a" -- sh -c 'u=\$(sed -n s/^USEC=//p /run/systemd/shutdown/scheduled); [ \$((u/1000000 - \$(date +%s))) -gt 1100 ] && echo later || echo early')"
 \$nd destroy "\$a"; \$nd destroy "\$b"
 check "no device is listed after destroy"      "0" "\$(\$nd ls | grep -c dev_)"
 grep -iv token /var/log/nd-serve.log | tail -20

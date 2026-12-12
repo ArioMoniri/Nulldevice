@@ -33,6 +33,10 @@ mkdir -p "$d/.github/actions/a/b"
 printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@main\n' > "$d/.github/actions/a/b/action.yaml"
 expect fail "unpinned action inside a local action is rejected" scripts/check-pinned-actions.sh "$d"
 
+d=$(sample nextline)
+printf 'jobs:\n  a:\n    steps:\n      - uses:\n          actions/checkout@v7\n' > "$d/.github/workflows/x.yml"
+expect fail "unpinned action written on the next line is rejected" scripts/check-pinned-actions.sh "$d"
+
 # Leaked secrets.
 d=$(sample secret)
 printf 'key = "%s%s"\n' "AKIA" "ABCDEFGHIJKLMNOP" > "$d/a.txt"

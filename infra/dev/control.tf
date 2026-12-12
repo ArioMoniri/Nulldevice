@@ -96,26 +96,56 @@ data "aws_iam_policy_document" "control" {
     actions   = ["ec2:DescribeInstances", "ec2:DescribeImages"]
     resources = ["*"]
   }
-  # Launching is limited to this network's device group and subnets. The
-  # control plane cannot hand a role to a device: it has no iam:PassRole.
+  # Launching is limited to the device subnets, the devices security group
+  # and a short list of instance types. The control plane cannot hand a
+  # role to a device: it has no iam:PassRole.
   statement {
-    sid       = "Launch"
-    actions   = ["ec2:RunInstances", "ec2:CreateTags"]
-    resources = ["*"]
+    sid     = "LaunchInto"
+    actions = ["ec2:RunInstances"]
+    resources = concat(aws_subnet.private[*].arn, [
+      aws_security_group.devices.arn,
+      "arn:aws:ec2:${var.region}::image/ami-*",
+      "arn:aws:ec2:${var.region}::snapshot/*",
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:volume/*",
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:network-interface/*",
+    ])
+  }
+  statement {
+    sid       = "LaunchTypes"
+    actions   = ["ec2:RunInstances"]
+    resources = ["arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*"]
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [var.region]
+      variable = "ec2:InstanceType"
+      values   = var.device_instance_types
     }
   }
+  # Tags only on what it is launching, never on existing resources.
+  statement {
+    sid       = "TagAtLaunch"
+    actions   = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:*/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:CreateAction"
+      values   = ["RunInstances"]
+    }
+  }
+  # Only device instances, which carry an installation tag. The control
+  # plane's own instance does not, so it cannot be removed this way.
   statement {
     sid       = "Remove"
     actions   = ["ec2:TerminateInstances"]
-    resources = ["*"]
+    resources = ["arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*"]
     condition {
       test     = "StringEquals"
       variable = "aws:ResourceTag/Project"
       values   = [local.name]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/nulldevice:installation"
+      values   = ["false"]
     }
   }
   statement {

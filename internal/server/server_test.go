@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -580,5 +581,29 @@ func TestAnOutageIsNotCharged(t *testing.T) {
 	s.Reconcile(time.Now().Add(time.Hour))
 	if b := st.Balance(id); b != 1000+800 {
 		t.Errorf("balance after an outage: %d, want 1800 (charged 2 minutes, not 10)", b)
+	}
+}
+
+// A record of being alive that is older than the charge (the clock was
+// set back, or the crash came before the first record) proves nothing
+// about how long the device ran, so it must not turn into a refund.
+func TestAnOldAliveRecordDoesNotRefund(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, _ := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":2000,"ref":"o"}`, nil)
+	st := s.cfg.Store
+	st.Beat(time.Now().Add(-time.Hour))
+	st.Post(accounts.Entry{Account: id, Kind: "usage", Amount: -1000, Ref: "dev_used_up", Minutes: 10, Price: 100})
+	s.Reconcile(time.Now().Add(30 * time.Minute))
+	if b := st.Balance(id); b != 1000 {
+		t.Errorf("balance: %d, want 1000 (the device used all ten minutes)", b)
+	}
+}
+
+func TestLeftoverMachinesAreCollected(t *testing.T) {
+	_, d, s := newTest(t, nil)
+	s.Collect(context.Background())
+	if d.Collected != 1 {
+		t.Errorf("the driver was asked to collect %d times, want 1", d.Collected)
 	}
 }

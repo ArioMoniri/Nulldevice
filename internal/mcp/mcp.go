@@ -482,7 +482,7 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 				delete(cancels, string(id))
 				running.Unlock()
 				stop()
-				if cancelled {
+				if cancelled && callErr != nil {
 					return // the client withdrew the request: no reply
 				}
 				if callErr != nil {

@@ -94,3 +94,19 @@ Other platforms:
 
 Please open a private security advisory on GitHub rather than a public
 issue.
+
+## Review of the EC2 device path (2026-12-12)
+
+A read-only review of the day's changes found seven problems; all are
+fixed and tested.
+
+| Finding | Fix |
+|---|---|
+| The control-plane role could launch any instance anywhere in the region, tag anything, and so terminate anything | Launch only into the device subnets and group with listed instance types; tag only at launch; terminate only instances with an installation tag |
+| Extending an EC2 device charged for it but the machine still switched itself off at the old time | The driver moves the machine's timer; tested on a real instance |
+| A tenant (root) could cancel the switch-off and keep a machine after a crash | Every minute the control plane removes machines it does not know; a failed sweep is now an error |
+| A replaced guest agent could redirect the control plane to internal addresses | The control plane never follows redirects from an agent |
+| An alive record older than a charge could cause a wrong refund | It counts only if written after the charge; one is written at start |
+| A late cancel over MCP could swallow the id of a device that was created | Only a call that really stopped is left unanswered |
+| An action named on the line after `uses:` passed the pin check | Rejected |
+

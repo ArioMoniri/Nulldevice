@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver"
@@ -44,8 +45,13 @@ type Driver struct {
 	// answers. Machines that do not make it are released.
 	ReadyTimeout time.Duration
 
+	// ExtendCommand, if set, is the command run on a machine to move its
+	// own switch-off timer when the device's lifetime grows.
+	ExtendCommand func(ttlFromNow time.Duration) []string
+
 	mu       sync.Mutex
 	machines map[string]*client
+	starting atomic.Int32
 }
 
 func New(platform string, p Provisioner) *Driver {
@@ -59,6 +65,8 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	// caller that goes away cannot leave a machine nobody knows about.
 	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.ReadyTimeout+time.Minute)
 	defer cancel()
+	d.starting.Add(1)
+	defer d.starting.Add(-1)
 	m, err := d.prov.Provision(startCtx, spec)
 	if err != nil {
 		return "", err
@@ -129,23 +137,78 @@ func (d *Driver) Destroy(ctx context.Context, h string) error {
 	return nil
 }
 
-// Sweep releases machines a previous run left behind, when the
-// provisioner can find them.
-func (d *Driver) Sweep(ctx context.Context) (int, error) {
-	if s, ok := d.prov.(interface {
-		Sweep(context.Context) (int, error)
-	}); ok {
-		return s.Sweep(ctx)
+// Extend tells the machine its new lifetime, so that its own switch-off
+// timer does not end it while the customer is still paying.
+func (d *Driver) Extend(ctx context.Context, h string, ttl time.Duration) error {
+	if d.ExtendCommand == nil {
+		return nil
 	}
-	return 0, nil
+	c, err := d.get(h)
+	if err != nil {
+		return err
+	}
+	res, err := c.exec(ctx, driver.ExecRequest{Command: d.ExtendCommand(ttl), Timeout: 30 * time.Second, MaxOutput: 4096})
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("the machine did not accept its new lifetime (exit %d)", res.ExitCode)
+	}
+	return nil
 }
+
+// Collect releases every machine the provisioner has that this driver does
+// not know: left by a crash, or kept alive by a tenant who cancelled its
+// switch-off. It is safe to call while devices are in use.
+func (d *Driver) Collect(ctx context.Context) (int, error) {
+	l, ok := d.prov.(interface {
+		List(context.Context) ([]string, error)
+	})
+	if !ok {
+		return 0, nil
+	}
+	// A machine being started is not in the list of known ones yet;
+	// leave everything alone until no start is in flight.
+	if d.starting.Load() > 0 {
+		return 0, nil
+	}
+	ids, err := l.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if d.starting.Load() > 0 {
+		return 0, nil
+	}
+	n := 0
+	var failed error
+	for _, id := range ids {
+		d.mu.Lock()
+		_, known := d.machines[id]
+		d.mu.Unlock()
+		if known {
+			continue
+		}
+		if err := d.prov.Release(ctx, id); err != nil {
+			failed = err
+			continue
+		}
+		n++
+	}
+	return n, failed
+}
+
+// Sweep removes what a previous run left behind.
+func (d *Driver) Sweep(ctx context.Context) (int, error) { return d.Collect(ctx) }
 
 // client speaks to one guest agent.
 type client struct {
 	url, token string
 }
 
-var httpClient = &http.Client{}
+// The agent runs on a machine its tenant controls. Never follow a redirect
+// from it: that would let a tenant point the control plane at addresses
+// only the control plane can reach.
+var httpClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (c *client) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.url+path, body)

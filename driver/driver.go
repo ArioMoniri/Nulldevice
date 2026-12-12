@@ -92,3 +92,10 @@ type Checker interface {
 type Sweeper interface {
 	Sweep(ctx context.Context) (removed int, err error)
 }
+
+// Collector is implemented by drivers that can remove machines they do
+// not know about while devices are in use: leftovers of a crash, or a
+// machine whose tenant stopped it from switching itself off.
+type Collector interface {
+	Collect(ctx context.Context) (removed int, err error)
+}
