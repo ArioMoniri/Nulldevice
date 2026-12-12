@@ -132,6 +132,7 @@ a fork of it.
 | `docs/vm-driver.md` | Devices as whole machines: the guest agent, the driver, and the EC2 plan |
 | `docs/prior-art.md` | How comparable services solve the same problems, and what to adopt |
 | `docs/legal.md` | Licence and compliance constraints (research, not legal advice) |
+| `docs/payments-provider.md` | Which payments provider fits, and the question to ask it first |
 | `docs/billing-polar.md` | Payments design (not built yet) |
 | `assets/` | The header animation, as SVG and as Lottie |
 
