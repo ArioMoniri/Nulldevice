@@ -1,7 +1,9 @@
 # Devices as whole machines: design and status
 
-Status on 2026-12-12: the shared half is built and tested; the AWS half is
-designed, not built.
+Status on 2026-12-12: the guest agent and driver are built and tested. The
+EC2 provisioner launches and terminates real instances under the boundary.
+Not done yet: getting the agent onto the instance, and the end-to-end test
+that runs on an instance.
 
 ## The rule this implements
 
@@ -26,7 +28,14 @@ never answers is released, not leaked. Tests run the agent in-process.
 So each further platform needs only a provisioner and a machine image with
 the agent in it.
 
-## What comes next: the EC2 provisioner (Linux first)
+**The EC2 provisioner** (`driver/remote/ec2`) and a small AWS client
+written against the standard library (`internal/awsapi`, request signing
+checked against AWS's documented example). One real instance was launched
+and terminated through it (`docs/evidence/07-ec2-live-launch.txt`). The
+devices security group exists: nothing inbound, outbound only web, DNS and
+time.
+
+## The EC2 design, and what is left of it
 
 Each device is one EC2 instance in the private subnets that already exist.
 

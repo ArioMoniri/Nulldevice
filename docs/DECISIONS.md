@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what was decided, why, and what it costs us.
 
+## 2026-12-12: Device instances: one shared security group, limited outbound
+All device instances share one security group. That is enough to keep
+customers apart, because a security group lets nothing in unless a rule
+allows it and no rule lets devices reach each other; a group per device
+would add calls and clean-up for no gain. Outbound is limited to web, DNS
+and time, which blocks mail and arbitrary ports from the start. Cost:
+software that needs other ports (for example git over SSH) will not work
+until an allow-list per customer exists. The first real launch under the
+allow-list boundary worked without any boundary change.
+
 ## 2026-12-12: Android runs on ordinary instances after all
 AWS now offers nested virtualisation on recent Intel instance families at
 no extra charge, so an Android virtual device no longer needs a

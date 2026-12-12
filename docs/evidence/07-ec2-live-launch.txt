@@ -1,0 +1,14 @@
+# One real device instance launched and terminated through the EC2
+# provisioner, as role nulldevice-bootstrap under the allow-list boundary.
+# 2026-12-12. Identifiers removed.
+
+$ NULLDEVICE_EC2_LIVE=1 go test -run TestLive -v ./driver/remote/ec2
+    launched; agent address is private: true
+--- PASS: TestLive (7.40s)
+
+The launch tagged the instance, its volume and its network interface
+(Project, Env, Owner, tenant, installation), required version 2 of the
+metadata service with hop limit 1, attached no instance role, and used the
+devices security group (no inbound, outbound limited to web, DNS and time).
+Afterwards no instance tagged Project=nulldevice was left running, and a
+launch request without tags was refused by the boundary.
