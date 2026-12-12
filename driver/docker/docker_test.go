@@ -176,3 +176,33 @@ func TestHardeningAndLeaks(t *testing.T) {
 		t.Errorf("sweep removed a device of another control plane: %v", err)
 	}
 }
+
+// Two customers' devices on one machine must not be able to talk to each
+// other, with no setting needed.
+func TestDevicesCannotReachEachOther(t *testing.T) {
+	if exec.Command("docker", "version").Run() != nil {
+		t.Skip("no Docker daemon")
+	}
+	ctx := context.Background()
+	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-net"})
+	a, err := d.Create(ctx, driver.Spec{Tenant: "acct_a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Destroy(ctx, a) })
+	b, err := d.Create(ctx, driver.Spec{Tenant: "acct_b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Destroy(ctx, b) })
+	ip, err := d.Exec(ctx, b, driver.ExecRequest{Command: []string{"sh", "-c", "hostname -i"}})
+	if err != nil || strings.TrimSpace(string(ip.Stdout)) == "" {
+		t.Fatalf("no address for the second device: %v %q", err, ip.Stdout)
+	}
+	// "Connection refused" (exit 1) means the packet arrived; a blocked
+	// path gets no answer and the 3-second limit ends it (exit 124).
+	res, err := d.Exec(ctx, a, driver.ExecRequest{Command: []string{"timeout", "3", "bash", "-c", "</dev/tcp/" + strings.TrimSpace(string(ip.Stdout)) + "/9"}})
+	if err != nil || res.ExitCode != 124 {
+		t.Errorf("one device reached another: exit %d, %v", res.ExitCode, err)
+	}
+}

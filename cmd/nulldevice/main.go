@@ -65,7 +65,7 @@ Server settings (environment):
   NULLDEVICE_LINUX_DRIVER     docker (default, containers on this machine) or ec2 (one instance per device)
   NULLDEVICE_LINUX_IMAGE      default debian:stable-slim
   NULLDEVICE_ALLOWED_IMAGES   comma-separated extra images clients may ask for
-  NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default bridge)
+  NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default: its own network, on which devices cannot reach each other)
   NULLDEVICE_DEVICE_DISK      disk limit per device, for example 10g (needs a quota-capable storage driver)
   NULLDEVICE_MAX_DEVICES      default 10
   NULLDEVICE_RATE_PER_MINUTE  requests one account may make a minute, default 600

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ArioMoniri/Nulldevice/driver"
@@ -30,14 +31,21 @@ type Config struct {
 	Memory        string   // docker --memory, default 2g
 	CPUs          string   // docker --cpus, default 2
 	PidsLimit     int      // docker --pids-limit, default 512
-	Network       string   // docker --network, default "bridge"; "none" cuts the device off
-	Disk          string   // docker --storage-opt size=, for example 10g; needs a storage driver with quotas
+	// Network is the docker network devices join. Left empty, the driver
+	// makes its own network on which devices cannot reach each other.
+	// "none" cuts a device off entirely.
+	Network string
+	Disk    string // docker --storage-opt size=, for example 10g; needs a storage driver with quotas
 	// Instance separates control planes that share one Docker daemon:
 	// Sweep only removes containers carrying the same instance label.
 	Instance string
 }
 
-type Driver struct{ cfg Config }
+type Driver struct {
+	cfg      Config
+	netMu    sync.Mutex
+	netReady bool // the driver's own network exists
+}
 
 func New(cfg Config) *Driver {
 	if cfg.DefaultImage == "" {
@@ -51,9 +59,6 @@ func New(cfg Config) *Driver {
 	}
 	if cfg.PidsLimit == 0 {
 		cfg.PidsLimit = 512
-	}
-	if cfg.Network == "" {
-		cfg.Network = "bridge"
 	}
 	if !instanceRe.MatchString(cfg.Instance) {
 		cfg.Instance = "default"
@@ -107,6 +112,10 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 	// clock rather than the caller's. A caller that goes away mid-start
 	// therefore cannot leave a container nobody knows about: whatever
 	// happens, the name is removed on failure.
+	network, err := d.network(ctx)
+	if err != nil {
+		return "", err
+	}
 	nameBytes := make([]byte, 8)
 	if _, err := rand.Read(nameBytes); err != nil {
 		return "", err
@@ -129,7 +138,7 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 		"--cap-drop", "ALL",
 		"--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER",
 		"--cap-add", "SETGID", "--cap-add", "SETUID", "--cap-add", "KILL",
-		"--network", d.cfg.Network,
+		"--network", network,
 		"--init", // reaps processes that commands leave behind
 	}
 	if d.cfg.Disk != "" {
@@ -365,4 +374,31 @@ func firstLine(c capped, err error) string {
 		return err.Error()
 	}
 	return "failed"
+}
+
+// network returns the network devices join, making the driver's own if
+// none was configured. On that network containers cannot talk to each
+// other (Docker's "inter-container communication" is off), so two
+// customers' devices on one machine are kept apart. It does not block the
+// host's own private addresses or a cloud metadata address: see
+// docs/security.md for the firewall rule that does.
+func (d *Driver) network(ctx context.Context) (string, error) {
+	if d.cfg.Network != "" {
+		return d.cfg.Network, nil
+	}
+	name := "nulldevice-" + d.cfg.Instance
+	d.netMu.Lock()
+	defer d.netMu.Unlock()
+	if d.netReady {
+		return name, nil
+	}
+	if _, _, code, err := run(ctx, nil, 0, "network", "inspect", name); err != nil || code != 0 {
+		_, errb, code, err := run(ctx, nil, 0, "network", "create", "--label", "nulldevice=1",
+			"-o", "com.docker.network.bridge.enable_icc=false", name)
+		if err != nil || code != 0 {
+			return "", fmt.Errorf("the device network could not be made: %s", firstLine(errb, err))
+		}
+	}
+	d.netReady = true
+	return name, nil
 }
