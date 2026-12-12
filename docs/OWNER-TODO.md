@@ -24,6 +24,14 @@ The agent asks, naming the action and why; you add them as a new version of
 the boundary policy. Known already: activating cost allocation tags (step
 1), and security group rules need a test before the first instance.
 
+**Asked for now (optional, not urgent): network flow logs.** They record
+which addresses device instances talked to, which the legal drafts
+mention for abuse handling. The boundary refused `ec2:CreateFlowLogs` on
+the Nulldevice VPC (2026-12-12). To allow it, add `ec2:CreateFlowLogs`
+and `ec2:DeleteFlowLogs` to the `Ec2` statement of
+`docs/owner/boundary-policy.json` and publish it as a new version. Until
+then the two statements about flow logs in `legal/` stay unconfirmed.
+
 ### 3. Rotate the `nulldevice-agent` key now and then
 You chose to keep one plain access key. Every few months: IAM, Users,
 `nulldevice-agent`, Security credentials, create a new key, put it in the

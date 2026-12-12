@@ -123,6 +123,19 @@ The budget amounts, network range and number of zones are variables in
 your `origin` remote points at; set `TF_VAR_github_repository=owner/name` to
 change that.
 
+### One manual step: the default security group
+
+Every VPC comes with a default security group that lets its members talk
+to each other and out to anywhere. `infra/dev` removes its rules, but
+under the fence it may only change resources tagged `Project=nulldevice`,
+and AWS creates this group untagged. If `apply` is refused on
+`aws_default_security_group.locked`, tag the group once and apply again:
+
+```sh
+aws ec2 create-tags --resources <default group id of the nulldevice VPC> \
+  --tags Key=Project,Value=nulldevice Key=Env,Value=dev Key=Owner,Value=fleet
+```
+
 ## 6. Make the budget alarms count
 
 The budgets only see spend tagged `Project=nulldevice`, and AWS ignores a

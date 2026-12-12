@@ -136,3 +136,14 @@ four with tests.
 | A failed extension refunded while holding the device's lock (a possible stall) | The refund waits until the lock is released |
 | After a restart an estimate could be written before the exact owed amount | Devices with an owed amount get no estimate |
 
+## AWS hardening (2026-12-12)
+
+- The VPC's default security group has no rules, so an instance that
+  lands in it by mistake can reach nothing.
+- Reads and writes of the state and artifacts buckets are logged to a
+  separate bucket and kept 90 days.
+- Not done: network flow logs (the boundary does not allow creating them;
+  asked of the owner in `OWNER-TODO.md`), and a bucket policy limiting the
+  state bucket to Nulldevice roles (it would also lock out the account's
+  own administrators, which is the owner's call).
+

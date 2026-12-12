@@ -84,3 +84,12 @@ resource "aws_route_table_association" "private" {
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
 }
+
+# The VPC's default security group lets its members talk to each other and
+# out to anywhere. Nothing uses it; with no rules, an instance that lands
+# in it by mistake can reach nothing.
+resource "aws_default_security_group" "locked" {
+  vpc_id = aws_vpc.main.id
+  # No tags beyond the project's own: the group had to be tagged by hand
+  # once (see self-hosting-aws.md), and the boundary refuses re-tagging.
+}
