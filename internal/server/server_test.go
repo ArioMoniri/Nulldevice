@@ -656,3 +656,23 @@ func TestRequestsInFlightAreLimitedPerAccount(t *testing.T) {
 		t.Errorf("after the uploads ended: got %d", resp.StatusCode)
 	}
 }
+
+// A refund that could not be written before a crash is paid exactly after
+// the restart, not estimated from the restart time.
+func TestOwedRefundsSurviveARestart(t *testing.T) {
+	ts, _, s := newTest(t, func(c *Config) { c.Prices = map[string]int64{"fake": 100} })
+	id, _ := newAccount(t, ts, "alice")
+	adminDo(t, ts, "POST", "/v1/admin/accounts/"+id+"/credit", `{"amount":2000,"ref":"o"}`, nil)
+	st := s.cfg.Store
+	st.Post(accounts.Entry{Account: id, Kind: "usage", Amount: -1000, Ref: "dev_x", Minutes: 10, Price: 100})
+	if err := st.SaveOwed([]accounts.Entry{{Account: id, Ref: "dev_x", Amount: 800, Note: "unused minutes"}}); err != nil {
+		t.Fatal(err)
+	}
+	s.Reconcile(time.Now().Add(9 * time.Minute)) // by the clock only one minute would come back
+	if b := st.Balance(id); b != 1800 {
+		t.Errorf("balance: %d, want 1800 (the 800 that was owed)", b)
+	}
+	if left := st.LoadOwed(); len(left) != 0 {
+		t.Errorf("paid refunds are still recorded as owed: %v", left)
+	}
+}

@@ -838,9 +838,7 @@ func (s *Server) Reap(now time.Time) {
 	for _, d := range retry {
 		s.remove(d)
 	}
-	for _, e := range owed {
-		s.refund(e.Account, e.Ref, e.Amount, e.Note)
-	}
+	s.retryOwed(owed)
 }
 
 // Reconcile gives back unused minutes of devices that died with a
@@ -849,6 +847,8 @@ func (s *Server) Reap(now time.Time) {
 // last known to be alive, not up to now: customers do not pay for our
 // outage. Without such a record it is charged up to now.
 func (s *Server) Reconcile(now time.Time) {
+	// First what a previous run knew it owed: those amounts are exact.
+	s.retryOwed(s.cfg.Store.LoadOwed())
 	restart, beat := now, s.cfg.Store.LastBeat()
 	for _, e := range s.cfg.Store.Unsettled() {
 		s.mu.Lock()
@@ -948,7 +948,30 @@ func (s *Server) refund(account, deviceID string, amount int64, note string) {
 		s.mu.Lock()
 		s.owed = append(s.owed, accounts.Entry{Account: account, Ref: deviceID, Amount: amount, Note: note})
 		s.mu.Unlock()
+		s.saveOwed()
 	}
+}
+
+// saveOwed writes the refunds still owed next to the ledger, so that a
+// restart pays them exactly. Best effort: the disk may be the problem.
+func (s *Server) saveOwed() {
+	s.mu.Lock()
+	owed := append([]accounts.Entry(nil), s.owed...)
+	s.mu.Unlock()
+	if err := s.cfg.Store.SaveOwed(owed); err != nil {
+		log.Printf("could not record %d owed refund(s): %v", len(owed), err)
+	}
+}
+
+// retryOwed tries again to write each owed refund.
+func (s *Server) retryOwed(owed []accounts.Entry) {
+	if len(owed) == 0 {
+		return
+	}
+	for _, e := range owed {
+		s.refund(e.Account, e.Ref, e.Amount, e.Note)
+	}
+	s.saveOwed()
 }
 
 // remove asks the driver to destroy the device and, if that fails, keeps

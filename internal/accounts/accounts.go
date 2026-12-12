@@ -439,3 +439,34 @@ func (s *Store) LastBeat() time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, string(b))
 	return t
 }
+
+// SaveOwed records refunds that could not be written to the ledger, so a
+// restart does not lose them. An empty list removes the record.
+func (s *Store) SaveOwed(owed []Entry) error {
+	path := filepath.Join(s.dir, "owed.json")
+	if len(owed) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(owed)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+// LoadOwed returns what SaveOwed last recorded.
+func (s *Store) LoadOwed() []Entry {
+	b, err := os.ReadFile(filepath.Join(s.dir, "owed.json"))
+	if err != nil {
+		return nil
+	}
+	var owed []Entry
+	json.Unmarshal(b, &owed)
+	return owed
+}
