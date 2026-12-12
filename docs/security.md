@@ -110,3 +110,14 @@ fixed and tested.
 | A late cancel over MCP could swallow the id of a device that was created | Only a call that really stopped is left unanswered |
 | An action named on the line after `uses:` passed the pin check | Rejected |
 
+## The audit log
+
+Every action on a device is one line in `audit.log` in the data
+directory. Each line carries the hash of the line before it, so a changed
+or removed line breaks the chain; `nulldevice admin audit-verify` checks
+it and prints the hash of the last line (the head). Someone who can write
+the file can still cut lines off the end or rewrite the whole file, and
+that cannot be seen from the file alone: copy the head somewhere else from
+time to time and compare. Lines are kept for at most 90 days: the file is
+closed after 45 days (or 64 MiB) and one closed file is kept.
+

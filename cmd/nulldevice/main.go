@@ -54,6 +54,7 @@ Operator (needs NULLDEVICE_URL and NULLDEVICE_ADMIN_TOKEN):
   nulldevice admin credit <account> <amount> <ref>  add credit (negative takes it back); ref makes it repeat-safe
   nulldevice admin disable|enable <account>         stop or restore a customer (disable destroys their devices)
   nulldevice admin rotate-token <account>           replace a customer's token
+  nulldevice admin audit-verify                     check the audit log in NULLDEVICE_DATA_DIR for changed or removed lines
 
 Server settings (environment):
   NULLDEVICE_TOKEN            one-user mode: the single account's bearer token
@@ -373,6 +374,16 @@ func serve(ctx context.Context) error {
 }
 
 func adminCmd(ctx context.Context, args []string) (int, error) {
+	// Checking the audit log reads the files directly: it must work when
+	// the server is down, and must not trust the server's word.
+	if len(args) == 1 && args[0] == "audit-verify" {
+		n, head, err := accounts.VerifyAudit(env("NULLDEVICE_DATA_DIR", "./nulldevice-data"))
+		if err != nil {
+			return 1, err
+		}
+		fmt.Printf("ok: %d line(s), head %s\n", n, head)
+		return 0, nil
+	}
 	u, t := env("NULLDEVICE_URL", "http://127.0.0.1:8080"), os.Getenv("NULLDEVICE_ADMIN_TOKEN")
 	if t == "" {
 		return 2, errors.New("set NULLDEVICE_ADMIN_TOKEN")

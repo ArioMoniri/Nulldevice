@@ -67,7 +67,11 @@ type Store struct {
 	seen     map[string]bool // account|kind|ref
 	ledger   *os.File
 	audit    *os.File
-	lock     *os.File
+	// auditPrev is the hash of the last audit line; auditStart is when
+	// the current audit file got its first line.
+	auditPrev  string
+	auditStart time.Time
+	lock       *os.File
 }
 
 // Open loads (or starts) a store in dir.
@@ -132,6 +136,21 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.audit, err = os.OpenFile(filepath.Join(dir, "audit.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
 		return nil, err
+	}
+	// Continue the chain where the last run stopped.
+	for _, name := range []string{"audit.log.1", "audit.log"} {
+		lines := auditFile(filepath.Join(dir, name))
+		if len(lines) == 0 {
+			continue
+		}
+		s.auditPrev = lineHash(lines[len(lines)-1])
+		if name == "audit.log" {
+			var first struct {
+				At time.Time `json:"at"`
+			}
+			json.Unmarshal(lines[0], &first)
+			s.auditStart = first.At
+		}
 	}
 	return s, nil
 }
@@ -379,28 +398,95 @@ func (s *Store) Entries(id string) []Entry {
 }
 
 // Audit appends one line saying who did what to which device. Values are
-// JSON-encoded, so nothing a caller sends can forge a line.
+// JSON-encoded, so nothing a caller sends can forge a line. Each line
+// carries the hash of the line before it, so a changed or removed line
+// shows (see VerifyAudit).
 func (s *Store) Audit(account, action, device, result string) {
 	if len(result) > 256 { // callers pass text chosen by customers
 		result = result[:256]
 	}
-	b, _ := json.Marshal(map[string]string{"at": time.Now().UTC().Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result})
+	now := time.Now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Keep one previous file: the log is fed by customers and must not
-	// be able to fill the disk the ledger lives on.
-	if fi, err := s.audit.Stat(); err == nil && fi.Size() > auditMax {
+	// Keep one previous file. By size: the log is fed by customers and
+	// must not be able to fill the disk the ledger lives on. By age: a
+	// file is closed after half the retention period and dropped at the
+	// next rotation, so nothing is kept longer than the whole period.
+	fi, err := s.audit.Stat()
+	tooBig := err == nil && fi.Size() > auditMax
+	tooOld := !s.auditStart.IsZero() && now.Sub(s.auditStart) > auditKeep/2
+	if tooBig || tooOld {
 		p := filepath.Join(s.dir, "audit.log")
 		s.audit.Close()
 		os.Rename(p, p+".1")
 		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 			s.audit = f
 		}
+		s.auditStart = time.Time{}
 	}
-	s.audit.Write(append(b, '\n'))
+	b, _ := json.Marshal(map[string]string{"at": now.Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result, "prev": s.auditPrev})
+	if _, err := s.audit.Write(append(b, '\n')); err == nil {
+		s.auditPrev = lineHash(b)
+		if s.auditStart.IsZero() {
+			s.auditStart = now
+		}
+	}
 }
 
-const auditMax = 64 << 20
+const (
+	auditMax  = 64 << 20
+	auditKeep = 90 * 24 * time.Hour // how long audit lines are kept at most
+)
+
+func lineHash(line []byte) string {
+	sum := sha256.Sum256(line)
+	return hex.EncodeToString(sum[:])
+}
+
+// auditFile returns the lines of one audit file, or nil.
+func auditFile(path string) [][]byte {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var lines [][]byte
+	for _, l := range bytes.Split(b, []byte("\n")) {
+		if len(l) > 0 {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// VerifyAudit checks the audit log in dir: every line must carry the hash
+// of the line before it. It returns the number of lines and the hash of
+// the last one (the head). A changed or removed line is an error. Lines
+// cut off the end cannot be seen from the file alone: keep the head
+// somewhere else from time to time and compare. Lines written before
+// chaining existed carry no hash and are passed over.
+func VerifyAudit(dir string) (lines int, head string, err error) {
+	prev, chained := "", false
+	for _, name := range []string{"audit.log.1", "audit.log"} {
+		for i, l := range auditFile(filepath.Join(dir, name)) {
+			var e map[string]string
+			if json.Unmarshal(l, &e) != nil {
+				return lines, head, fmt.Errorf("%s line %d is not a valid entry", name, i+1)
+			}
+			p, has := e["prev"]
+			if !has && chained {
+				return lines, head, fmt.Errorf("%s line %d carries no link to the line before it", name, i+1)
+			}
+			// The oldest line kept points at a line that was dropped.
+			if has && chained && p != prev {
+				return lines, head, fmt.Errorf("%s line %d does not follow the line before it: something was changed or removed", name, i+1)
+			}
+			chained = chained || has
+			prev = lineHash(l)
+			lines++
+		}
+	}
+	return lines, prev, nil
+}
 
 // Unsettled returns the usage entries that have no refund yet: devices
 // that may have died with the server without getting their unused minutes

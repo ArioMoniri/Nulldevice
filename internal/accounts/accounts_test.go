@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 var opened = map[string]*Store{}
@@ -231,5 +232,66 @@ func TestAdminDisableOfTheEnvironmentAccountSticks(t *testing.T) {
 	s.SetDisabled(a.ID, false)
 	if _, ok := s.Authenticate("env-token-1"); ok {
 		t.Error("the removed environment token works again after enable")
+	}
+}
+
+func auditLines(t *testing.T, dir string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "audit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+// Each audit line carries the hash of the one before, so a changed or
+// removed line shows.
+func TestAuditLogShowsTampering(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	s.Audit("acct_1", "device.create", "dev_1", "ok")
+	s.Audit("acct_1", "device.exec", "dev_1", "ok")
+	s.Close()
+	s, _ = Open(dir) // the chain continues across a restart
+	s.Audit("acct_2", "device.create", "dev_2", "ok")
+	s.Audit("acct_2", "device.destroy", "dev_2", "ok")
+	s.Close()
+	n, head, err := VerifyAudit(dir)
+	if err != nil || n != 4 || len(head) != 64 {
+		t.Fatalf("an untouched log must verify: %d %q %v", n, head, err)
+	}
+	lines := auditLines(t, dir)
+	path := filepath.Join(dir, "audit.log")
+
+	changed := append([]string{}, lines...)
+	changed[1] = strings.Replace(changed[1], "device.exec", "device.read", 1)
+	os.WriteFile(path, []byte(strings.Join(changed, "\n")+"\n"), 0o600)
+	if _, _, err := VerifyAudit(dir); err == nil {
+		t.Error("a changed line was not noticed")
+	}
+	removed := append(append([]string{}, lines[:1]...), lines[2:]...)
+	os.WriteFile(path, []byte(strings.Join(removed, "\n")+"\n"), 0o600)
+	if _, _, err := VerifyAudit(dir); err == nil {
+		t.Error("a removed line was not noticed")
+	}
+	// Cutting off the end leaves a valid chain; only the head tells.
+	os.WriteFile(path, []byte(strings.Join(lines[:3], "\n")+"\n"), 0o600)
+	if _, h, err := VerifyAudit(dir); err != nil || h == head {
+		t.Errorf("a shortened log must verify but with another head: %v", err)
+	}
+}
+
+func TestAuditLogRotatesByAgeAndKeepsItsChain(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	defer s.Close()
+	s.Audit("acct_1", "device.create", "dev_1", "ok")
+	s.auditStart = time.Now().Add(-46 * 24 * time.Hour) // the file is older than half the retention
+	s.Audit("acct_1", "device.exec", "dev_1", "ok")
+	if _, err := os.Stat(filepath.Join(dir, "audit.log.1")); err != nil {
+		t.Fatalf("no rotation by age: %v", err)
+	}
+	if n, _, err := VerifyAudit(dir); err != nil || n != 2 {
+		t.Errorf("the chain must hold across files: %d %v", n, err)
 	}
 }
