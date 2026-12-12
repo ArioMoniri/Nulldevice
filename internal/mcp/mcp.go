@@ -22,7 +22,18 @@ import (
 	"github.com/ArioMoniri/Nulldevice/internal/client"
 )
 
-const protocolVersion = "2025-11-25"
+// protocolVersion is what the initialize handshake speaks. statelessVersion
+// is the newer revision, in which there is no handshake: every request
+// names its version and server/discover describes the server.
+const (
+	protocolVersion  = "2025-11-25"
+	statelessVersion = "2026-07-28"
+	versionKey       = "io.modelcontextprotocol/protocolVersion"
+)
+
+var supportedVersions = []string{statelessVersion, protocolVersion}
+
+const instructions = "Rent short-lived devices. Create one, run commands and move files, then destroy it."
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -40,7 +51,11 @@ type tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
-	call        func(ctx context.Context, c *client.Client, args map[string]any) (string, error)
+	// OutputSchema is set for tools whose text result is a JSON object;
+	// the same object is then also returned as structured content.
+	OutputSchema map[string]any `json:"outputSchema,omitempty"`
+	Annotations  map[string]any `json:"annotations,omitempty"`
+	call         func(ctx context.Context, c *client.Client, args map[string]any) (string, error)
 }
 
 func obj(required []string, props map[string]any) map[string]any {
@@ -51,6 +66,37 @@ func str(desc string) map[string]any { return map[string]any{"type": "string", "
 func num(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
 
 var deviceID = str("The id returned by device_create.")
+
+var deviceSchema = obj([]string{"id", "platform", "expires_at", "expires_in_seconds"}, map[string]any{
+	"id":                 str("The device id."),
+	"platform":           str("The kind of device."),
+	"expires_at":         str("When the device is destroyed (RFC 3339)."),
+	"expires_in_seconds": num("Seconds left."),
+})
+
+// Hints for the client about what a tool does, so it can ask the user
+// before a destructive call and skip the question for a read.
+var (
+	readOnly    = map[string]any{"readOnlyHint": true, "openWorldHint": false}
+	changes     = map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+	destructive = map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+	// A command on a device can do anything the device can reach.
+	runsCode = map[string]any{"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
+)
+
+func init() {
+	hints := map[string]map[string]any{
+		"device_create": changes, "device_exec": runsCode, "device_write_file": destructive,
+		"device_read_file": readOnly, "device_list_dir": readOnly, "device_list": readOnly,
+		"device_extend": changes, "account": readOnly, "device_destroy": destructive,
+	}
+	for i := range tools {
+		tools[i].Annotations = hints[tools[i].Name]
+		if tools[i].Name == "device_create" || tools[i].Name == "device_extend" {
+			tools[i].OutputSchema = deviceSchema
+		}
+	}
+}
 
 var tools = []tool{
 	{
@@ -322,6 +368,10 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 	var wmu sync.Mutex // replies come from several goroutines
 	var calls sync.WaitGroup
 	defer calls.Wait()
+	// Calls in progress, by request id, so the client can cancel one.
+	var running sync.Mutex
+	cancels := map[string]context.CancelFunc{}
+	serverInfo := map[string]any{"name": "nulldevice", "version": "0.1.0"}
 	reply := func(id json.RawMessage, result any, e *rpcError) error {
 		m := map[string]any{"jsonrpc": "2.0", "id": id}
 		if e != nil {
@@ -346,10 +396,41 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 			continue
 		}
 		if len(req.ID) == 0 { // a notification: never answered
+			if req.Method == "notifications/cancelled" {
+				var p struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				json.Unmarshal(req.Params, &p)
+				running.Lock()
+				if stop := cancels[string(p.RequestID)]; stop != nil {
+					stop()
+				}
+				running.Unlock()
+			}
+			continue
+		}
+		var meta struct {
+			Meta map[string]any `json:"_meta"`
+		}
+		json.Unmarshal(req.Params, &meta)
+		if v, named := meta.Meta[versionKey].(string); named && v != statelessVersion && v != protocolVersion {
+			if err := reply(req.ID, nil, &rpcError{-32602, "unsupported protocol version " + v + "; supported: " + strings.Join(supportedVersions, ", ")}); err != nil {
+				return err
+			}
 			continue
 		}
 		var err error
 		switch req.Method {
+		case "server/discover":
+			err = reply(req.ID, map[string]any{
+				"resultType":        "complete",
+				"supportedVersions": supportedVersions,
+				"capabilities":      map[string]any{"tools": map[string]any{}},
+				"_meta":             map[string]any{"io.modelcontextprotocol/serverInfo": serverInfo},
+				"instructions":      instructions,
+				"ttlMs":             3600000,
+				"cacheScope":        "public",
+			}, nil)
 		case "initialize":
 			var p struct {
 				ProtocolVersion string `json:"protocolVersion"`
@@ -362,8 +443,8 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 			err = reply(req.ID, map[string]any{
 				"protocolVersion": v,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "nulldevice", "version": "0.1.0"},
-				"instructions":    "Rent short-lived devices. Create one, run commands and move files, then destroy it.",
+				"serverInfo":      serverInfo,
+				"instructions":    instructions,
 			}, nil)
 		case "ping":
 			err = reply(req.ID, map[string]any{}, nil)
@@ -388,18 +469,38 @@ func Serve(ctx context.Context, c *client.Client, in io.Reader, out io.Writer) e
 			// Tool calls run side by side, so one slow command does not
 			// hold up everything else the agent asks for.
 			calls.Add(1)
-			go func(id json.RawMessage) {
+			id := append(json.RawMessage(nil), req.ID...)
+			callCtx, stop := context.WithCancel(ctx)
+			running.Lock()
+			cancels[string(id)] = stop
+			running.Unlock()
+			go func() {
 				defer calls.Done()
-				text, callErr := t.call(ctx, c, p.Arguments)
+				text, callErr := t.call(callCtx, c, p.Arguments)
+				cancelled := callCtx.Err() != nil && ctx.Err() == nil
+				running.Lock()
+				delete(cancels, string(id))
+				running.Unlock()
+				stop()
+				if cancelled {
+					return // the client withdrew the request: no reply
+				}
 				if callErr != nil {
 					text = callErr.Error()
 				}
-				reply(id, map[string]any{
+				result := map[string]any{
 					"resultType": "complete",
 					"content":    []map[string]any{{"type": "text", "text": text}},
 					"isError":    callErr != nil,
-				}, nil)
-			}(append(json.RawMessage(nil), req.ID...))
+				}
+				if t.OutputSchema != nil && callErr == nil {
+					var structured map[string]any
+					if json.Unmarshal([]byte(text), &structured) == nil {
+						result["structuredContent"] = structured
+					}
+				}
+				reply(id, result, nil)
+			}()
 		default:
 			err = reply(req.ID, nil, &rpcError{-32601, "method not found: " + req.Method})
 		}

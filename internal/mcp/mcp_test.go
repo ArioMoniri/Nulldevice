@@ -184,3 +184,69 @@ func TestFullSessionThroughTools(t *testing.T) {
 		t.Errorf("device still listed after destroy: %q", out)
 	}
 }
+
+func TestDiscoverAndToolHints(t *testing.T) {
+	r := talk(t,
+		`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"t","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1999-01-01"}}}`,
+	)
+	if len(r) != 3 {
+		t.Fatalf("want 3 replies, got %v", r)
+	}
+	d, _ := r[0]["result"].(map[string]any)
+	if d == nil || d["resultType"] != "complete" || d["capabilities"] == nil || d["ttlMs"] == nil || d["cacheScope"] == nil {
+		t.Fatalf("discover: %v", r[0])
+	}
+	if vs := asJSON(d["supportedVersions"]); vs != `["2026-07-28","2025-11-25"]` {
+		t.Errorf("supported versions: %s", vs)
+	}
+	if info, _ := d["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"].(map[string]any); info["name"] != "nulldevice" {
+		t.Errorf("server info: %v", d["_meta"])
+	}
+	hints := map[string]map[string]any{}
+	schemas := map[string]bool{}
+	for _, tool := range r[1]["result"].(map[string]any)["tools"].([]any) {
+		tl := tool.(map[string]any)
+		hints[tl["name"].(string)], _ = tl["annotations"].(map[string]any)
+		schemas[tl["name"].(string)] = tl["outputSchema"] != nil
+	}
+	if hints["device_list"]["readOnlyHint"] != true || hints["device_read_file"]["readOnlyHint"] != true || hints["account"]["readOnlyHint"] != true {
+		t.Errorf("read-only tools are not marked: %v", hints)
+	}
+	if hints["device_destroy"]["destructiveHint"] != true || hints["device_exec"]["readOnlyHint"] == true {
+		t.Errorf("destructive tools are not marked: %v", hints)
+	}
+	if !schemas["device_create"] {
+		t.Error("device_create has no output schema")
+	}
+	if e, ok := r[2]["error"].(map[string]any); !ok || e["code"].(float64) != -32602 {
+		t.Errorf("a request in an unknown protocol version must be refused: %v", r[2])
+	}
+}
+
+func TestStructuredResultAndCancellation(t *testing.T) {
+	tools = append(tools, tool{Name: "test_slow", Description: "x", InputSchema: obj(nil, nil),
+		call: func(ctx context.Context, _ *client.Client, _ map[string]any) (string, error) {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(2 * time.Second):
+				return "not cancelled", nil
+			}
+		}})
+	defer func() { tools = tools[:len(tools)-1] }()
+	r := talk(t,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"device_create","arguments":{"platform":"fake"}}}`,
+		`{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"test_slow","arguments":{}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"slow","reason":"changed my mind"}}`,
+	)
+	if len(r) != 1 {
+		t.Fatalf("a cancelled call gets no reply; got %d replies: %v", len(r), r)
+	}
+	res := r[0]["result"].(map[string]any)
+	sc, _ := res["structuredContent"].(map[string]any)
+	if id, _ := sc["id"].(string); !strings.HasPrefix(id, "dev_") {
+		t.Errorf("no structured result: %v", res)
+	}
+}

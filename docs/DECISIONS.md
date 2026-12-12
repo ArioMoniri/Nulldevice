@@ -36,6 +36,14 @@ customer on a Mac at a time, and a full wipe before the next. No Mac host
 is allocated until the owner says yes to the cost (about 30 USD a day
 each).
 
+## 2026-12-12: The MCP server speaks both protocol revisions
+It answers the 2025-11-25 handshake and the 2026-07-28 form without a
+handshake (`server/discover`, a version named on each request; an unknown
+version is refused). Tools carry hints (read-only, destructive), creating
+and extending a device return a structured result, and a client can
+cancel a running call. Checked against the published specification text,
+not against a 2026-07-28 client: none was at hand.
+
 ## 2026-12-12: Linux devices as EC2 instances work end to end
 See `vm-driver.md`. Added for it: an artifacts bucket, a control-plane
 role and security group, and one rule letting the control plane reach
