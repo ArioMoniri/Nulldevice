@@ -22,7 +22,7 @@ agents on their own machine. It is not yet safe to rent to strangers.**
 | 8 | A device could present an endless file and fill the caller's disk on download | Fixed: downloads are capped like uploads and spooled to disk, not memory |
 | 9 | Error text written by programs inside the device was passed on as if the server said it | Fixed for file operations. Command output is, by nature, device text; the MCP tool descriptions now say to treat it as data |
 | 10 | A device could print a Docker-looking error and make its own result disappear | Fixed: the server asks Docker, it does not read the text |
-| 11 | The command time limit runs inside the device, where a hostile program could replace it | Open. Bounded by the device's lifetime |
+| 11 | The command time limit runs inside the device, where a hostile program could replace it | Fixed. The container driver adds a second limit from outside, 5 seconds after the first; guest-agent devices always enforced it from outside the command. A process a tenant keeps alive by cheating stays inside the device's own limits |
 | 12 | Docker's error text (host details) was returned to callers | Fixed: logged, not returned |
 
 Checked and found sound: token comparison, device ID randomness, no way to

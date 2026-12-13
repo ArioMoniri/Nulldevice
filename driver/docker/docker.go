@@ -230,7 +230,20 @@ func (d *Driver) Exec(ctx context.Context, h string, req driver.ExecRequest) (dr
 	}
 	args = append(args, req.Command...)
 	start := time.Now()
-	out, errb, code, err := run(ctx, req.Stdin, req.MaxOutput, args...)
+	// The device's own "timeout" program is the tenant's to replace, so
+	// there is a second limit from outside, a little later: the call ends
+	// then whatever the device does. A process the tenant kept alive this
+	// way stays inside the device's own CPU, memory and lifetime limits.
+	runCtx := ctx
+	if secs > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(secs)*time.Second+5*time.Second)
+		defer cancel()
+	}
+	out, errb, code, err := run(runCtx, req.Stdin, req.MaxOutput, args...)
+	if secs > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		return driver.ExecResult{ExitCode: 124, Stdout: out.data, Stderr: errb.data, Truncated: out.truncated || errb.truncated, TimedOut: true}, nil
+	}
 	if err != nil {
 		return driver.ExecResult{}, fmt.Errorf("docker exec could not be run: %v", err)
 	}

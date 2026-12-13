@@ -206,3 +206,32 @@ func TestDevicesCannotReachEachOther(t *testing.T) {
 		t.Errorf("one device reached another: exit %d, %v", res.ExitCode, err)
 	}
 }
+
+// The time limit normally works through a program inside the device. A
+// tenant who replaces that program must still not be able to hold a
+// command open past its limit.
+func TestTimeLimitHoldsWhenTheDeviceCheats(t *testing.T) {
+	if exec.Command("docker", "version").Run() != nil {
+		t.Skip("no Docker daemon")
+	}
+	ctx := context.Background()
+	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-cheat"})
+	h, err := d.Create(ctx, driver.Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Destroy(ctx, h) })
+	// A fake "timeout" that drops the limit and just runs the command.
+	fake := `printf '#!/bin/sh\nshift 3\nexec "$@"\n' > /usr/local/bin/timeout && chmod +x /usr/local/bin/timeout`
+	if res, err := d.Exec(ctx, h, driver.ExecRequest{Command: []string{"sh", "-c", fake}}); err != nil || res.ExitCode != 0 {
+		t.Fatalf("could not plant the fake: %v %s", err, res.Stderr)
+	}
+	start := time.Now()
+	res, err := d.Exec(ctx, h, driver.ExecRequest{Command: []string{"sleep", "60"}, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 15*time.Second || !res.TimedOut {
+		t.Errorf("the command ran %v, timed out: %v", took.Round(time.Second), res.TimedOut)
+	}
+}
