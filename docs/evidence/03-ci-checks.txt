@@ -1,0 +1,11 @@
+PASS unpinned action is rejected (exit 1): UNPINNED .github/workflows/x.yml:4: actions/checkout@v7
+PASS leaked credential is rejected (exit 1): FOUND AWS access key ID:
+PASS account ID is rejected (exit 1): FOUND AWS account ID:
+PASS email address is rejected (exit 1): FOUND email address:
+PASS provider younger than the cooldown is rejected (exit 1): TOO NEW  provider registry.opentofu.org/hashicorp/aws 6.75.0: released 8 days ago, cooldown is 14
+PASS dependency with no release date is rejected (exit 1): UNKNOWN  provider registry.opentofu.org/hashicorp/aws 0.0.0-does-not-exist: no release date found
+PASS repository: actions pinned (exit 0): OK: every action is pinned to a commit SHA
+PASS repository: no credentials (exit 0): OK: no credentials found
+PASS repository: no private details (exit 0): OK: no private details found
+PASS repository: cooldown respected (exit 0): OK: every dependency is older than 14 days
+OK: all checks behave

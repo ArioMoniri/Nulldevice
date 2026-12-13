@@ -1,0 +1,22 @@
+PASS call in eu-central-1 is denied
+PASS state bucket exists
+PASS state bucket is versioned
+PASS state bucket blocks public access
+PASS state bucket is encrypted
+PASS budget nulldevice-monthly-100 has limit 100 USD
+PASS budget nulldevice-monthly-100 has an alarm
+PASS budget nulldevice-monthly-500 has limit 500 USD
+PASS budget nulldevice-monthly-500 has an alarm
+PASS budget nulldevice-monthly-1000 has limit 1000 USD
+PASS budget nulldevice-monthly-1000 has an alarm
+PASS budget nulldevice-monthly-2500 has limit 2500 USD
+PASS budget nulldevice-monthly-2500 has an alarm
+PASS VPC nulldevice-dev exists
+PASS at least two private subnets
+PASS no subnet hands out public addresses
+PASS NAT gateway is available
+PASS no instance has a public address
+PASS role nulldevice-github-ci carries the boundary
+PASS plan for infra/state shows no changes
+PASS plan for infra/dev shows no changes
+OK: Phase 0 foundations verified

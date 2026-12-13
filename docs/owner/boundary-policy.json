@@ -1,0 +1,331 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Read",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:Describe*",
+        "iam:Get*",
+        "iam:List*",
+        "iam:SimulateCustomPolicy",
+        "sts:GetCallerIdentity",
+        "tag:GetResources",
+        "pricing:*",
+        "ce:ListCostAllocationTags",
+        "ce:GetCostAndUsage",
+        "servicequotas:Get*",
+        "servicequotas:List*",
+        "servicequotas:RequestServiceQuotaIncrease",
+        "budgets:ViewBudget",
+        "budgets:Describe*",
+        "budgets:ListTagsForResource",
+        "logs:DescribeLogGroups",
+        "cloudwatch:Describe*",
+        "cloudwatch:Get*",
+        "cloudwatch:List*",
+        "cloudtrail:DescribeTrails",
+        "cloudtrail:GetTrailStatus"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Ec2",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:RunInstances",
+        "ec2:AllocateHosts",
+        "ec2:AllocateAddress",
+        "ec2:CreateVolume",
+        "ec2:CreateSnapshot",
+        "ec2:CreateImage",
+        "ec2:RegisterImage",
+        "ec2:CreateVpc",
+        "ec2:CreateSubnet",
+        "ec2:CreateSecurityGroup",
+        "ec2:CreateRouteTable",
+        "ec2:CreateRoute",
+        "ec2:CreateInternetGateway",
+        "ec2:CreateNatGateway",
+        "ec2:CreateLaunchTemplate",
+        "ec2:CreateLaunchTemplateVersion",
+        "ec2:CreateTags",
+        "ec2:Terminate*",
+        "ec2:Stop*",
+        "ec2:Start*",
+        "ec2:Reboot*",
+        "ec2:Delete*",
+        "ec2:Modify*",
+        "ec2:Attach*",
+        "ec2:Detach*",
+        "ec2:Associate*",
+        "ec2:Disassociate*",
+        "ec2:Authorize*",
+        "ec2:Revoke*",
+        "ec2:Release*",
+        "ec2:ReplaceRoute",
+        "ec2:Deregister*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Iam",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:*RolePolicy",
+        "iam:PutRolePermissionsBoundary",
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:TagPolicy",
+        "iam:*InstanceProfile",
+        "iam:PassRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::ACCOUNT_ID:role/nulldevice-*",
+        "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-*",
+        "arn:aws:iam::ACCOUNT_ID:instance-profile/nulldevice-*"
+      ]
+    },
+    {
+      "Sid": "Named",
+      "Effect": "Allow",
+      "Action": [
+        "s3:*",
+        "logs:*",
+        "budgets:*",
+        "sns:*",
+        "secretsmanager:*"
+      ],
+      "Resource": [
+        "arn:aws:s3:::nulldevice-*",
+        "arn:aws:logs:*:ACCOUNT_ID:log-group:nulldevice-*",
+        "arn:aws:budgets::ACCOUNT_ID:budget/nulldevice-*",
+        "arn:aws:sns:*:ACCOUNT_ID:nulldevice-*",
+        "arn:aws:secretsmanager:*:ACCOUNT_ID:secret:nulldevice-*"
+      ]
+    },
+    {
+      "Sid": "Regions",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "sts:*",
+        "budgets:*",
+        "ce:*",
+        "pricing:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "us-east-2",
+            "us-west-2",
+            "us-east-1"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "RoleBound",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateRole",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:PutRolePermissionsBoundary"
+      ],
+      "Resource": "arn:aws:iam::ACCOUNT_ID:role/nulldevice-*",
+      "Condition": {
+        "StringNotEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-boundary"
+        }
+      }
+    },
+    {
+      "Sid": "OwnerOnly",
+      "Effect": "Deny",
+      "Action": [
+        "iam:Create*",
+        "iam:Delete*",
+        "iam:Update*",
+        "iam:Tag*",
+        "iam:Untag*",
+        "iam:Put*",
+        "iam:Attach*",
+        "iam:Detach*",
+        "iam:Set*",
+        "iam:PassRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::ACCOUNT_ID:policy/nulldevice-boundary",
+        "arn:aws:iam::ACCOUNT_ID:role/nulldevice-bootstrap"
+      ]
+    },
+    {
+      "Sid": "Ec2Tagged",
+      "Effect": "Deny",
+      "NotAction": [
+        "ec2:Describe*",
+        "ec2:Create*",
+        "ec2:Run*",
+        "ec2:Allocate*",
+        "ec2:Register*",
+        "ec2:Authorize*",
+        "ec2:Revoke*"
+      ],
+      "Resource": "arn:aws:ec2:*:*:*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "SgRules",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:Authorize*",
+        "ec2:Revoke*"
+      ],
+      "Resource": "arn:aws:ec2:*:*:security-group/*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "NoSecretsRead",
+      "Effect": "Deny",
+      "Action": "ec2:DescribeInstanceAttribute",
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "Owned",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:Create*",
+        "ec2:Run*",
+        "ec2:Allocate*"
+      ],
+      "Resource": [
+        "arn:aws:ec2:*:ACCOUNT_ID:instance/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:dedicated-host/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:volume/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:vpc/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:subnet/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:security-group/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:route-table/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:internet-gateway/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:natgateway/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:elastic-ip/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:launch-template/*",
+        "arn:aws:ec2:*:ACCOUNT_ID:network-interface/*"
+      ],
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestTag/Project": "nulldevice",
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "NewSnapImg",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:Create*",
+        "ec2:Register*"
+      ],
+      "Resource": [
+        "arn:aws:ec2:*::snapshot/*",
+        "arn:aws:ec2:*::image/*"
+      ],
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestTag/Project": "nulldevice",
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "OwnSources",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateVolume",
+        "ec2:RunInstances"
+      ],
+      "Resource": [
+        "arn:aws:ec2:*::snapshot/*",
+        "arn:aws:ec2:*::image/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "ec2:Owner": "ACCOUNT_ID"
+        },
+        "StringNotEquals": {
+          "aws:ResourceTag/Project": "nulldevice"
+        }
+      }
+    },
+    {
+      "Sid": "NoRetag",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateTags",
+        "ec2:DeleteTags"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "ForAnyValue:StringEqualsIgnoreCase": {
+          "aws:TagKeys": [
+            "Project",
+            "Owner"
+          ]
+        },
+        "Null": {
+          "ec2:CreateAction": "true"
+        }
+      }
+    },
+    {
+      "Sid": "NoUntag",
+      "Effect": "Deny",
+      "Action": "ec2:DeleteTags",
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "aws:TagKeys": "true"
+        }
+      }
+    },
+    {
+      "Sid": "TagOnCreate",
+      "Effect": "Deny",
+      "Action": "ec2:CreateTags",
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "ec2:CreateAction": "false"
+        },
+        "StringNotEquals": {
+          "aws:RequestTag/Project": "nulldevice"
+        }
+      }
+    }
+  ]
+}

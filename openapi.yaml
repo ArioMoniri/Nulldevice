@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: Nulldevice API
+  version: 0.1.0
+  description: >
+    Rent a short-lived device, run commands on it, move files, give it back.
+    Every call takes the account token as a bearer token. Amounts are credit
+    units; one unit is one US cent. The same operations are available as MCP
+    tools at POST /mcp (see docs/connect.md).
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - token: []
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+    admin: { type: http, scheme: bearer, description: The operator's admin token. }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: What went wrong, in plain words. The wording may change. }
+        code:
+          type: string
+          description: A short code that does not change.
+          enum: [invalid_request, unauthorized, insufficient_credit, not_found, conflict, device_expired, too_large, limit_reached, rate_limited, device_limit, at_capacity, spend_limit, device_busy, internal, device_unavailable, unavailable, error]
+    Device:
+      type: object
+      required: [id, platform, created_at, expires_at]
+      properties:
+        id: { type: string, example: dev_0123456789abcdef01234567 }
+        platform: { type: string, example: linux }
+        image: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    ExecResult:
+      type: object
+      properties:
+        exit_code: { type: integer }
+        stdout: { type: string }
+        stderr: { type: string }
+        truncated: { type: boolean }
+        timed_out: { type: boolean }
+    Account:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        max_devices: { type: integer }
+        balance: { type: integer }
+        disabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string } }
+    path: { name: path, in: query, required: true, schema: { type: string }, description: Absolute path on the device. }
+  responses:
+    Error:
+      description: >
+        401 wrong or missing token. 402 not enough credit. 404 no such device
+        (also for someone else's). 410 the device has expired. 429 a limit was
+        reached (devices, request rate, open requests, daily spending); see
+        Retry-After. 502 the device could not be started or reached.
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+paths:
+  /healthz:
+    get:
+      summary: The server is running.
+      security: []
+      responses: { '200': { description: ok } }
+  /readyz:
+    get:
+      summary: The server can start devices and record charges.
+      security: []
+      responses: { '200': { description: ready }, '503': { description: not ready } }
+  /v1/account:
+    get:
+      summary: The caller's account, balance and prices per minute.
+      responses:
+        '200': { description: The account. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/account/usage:
+    get:
+      summary: What the caller was charged and given back, newest first.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        '200':
+          description: Balance, spending in the last 24 hours, the daily limit and ledger entries.
+        default: { $ref: '#/components/responses/Error' }
+  /v1/devices:
+    post:
+      summary: Start a device. The whole lifetime is paid up front; unused whole minutes are refunded.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, maxLength: 200 }
+          description: Send the same key when repeating a create you are unsure about; you get the same device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform]
+              properties:
+                platform: { type: string, example: linux }
+                image: { type: string, description: A variant the server allows. }
+                ttl_seconds: { type: integer, description: Lifetime. The server has a default and a maximum. }
+      responses:
+        '201': { description: The device., content: { application/json: { schema: { $ref: '#/components/schemas/Device' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      summary: The caller's devices.
+      responses:
+        '200': { description: 'An object with a "devices" list.' }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/devices/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      summary: One device.
+      responses:
+        '200': { description: The device., content: { application/json: { schema: { $ref: '#/components/schemas/Device' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Destroy the device now. Unused whole minutes are refunded.
+      responses:
+        '204': { description: Gone. }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/devices/{id}/exec:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Run a command and wait for it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command: { type: array, items: { type: string }, example: [sh, -c, uname -a] }
+                cwd: { type: string }
+                env: { type: object, additionalProperties: { type: string } }
+                stdin: { type: string }
+                timeout_seconds: { type: integer }
+      responses:
+        '200': { description: The result., content: { application/json: { schema: { $ref: '#/components/schemas/ExecResult' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/devices/{id}/extend:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Add time to a device. The added minutes are paid now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [seconds], properties: { seconds: { type: integer } } }
+      responses:
+        '200': { description: The device with its new end., content: { application/json: { schema: { $ref: '#/components/schemas/Device' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/devices/{id}/files:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+      - { $ref: '#/components/parameters/path' }
+    put:
+      summary: Write a file. The request body is the file's content.
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        '204': { description: Written. }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      summary: Read a file. The response body is the file's content.
+      responses:
+        '200': { description: The content., content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /v1/admin/metrics:
+    get:
+      summary: Counters for the operator, in Prometheus text form.
+      security: [{ admin: [] }]
+      responses: { '200': { description: Metrics. } }
+  /v1/admin/accounts:
+    post:
+      summary: Create an account. The token is shown once.
+      security: [{ admin: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string }, max_devices: { type: integer, default: 2 } } }
+      responses: { '201': { description: The account and its token. } }
+    get:
+      summary: All accounts with balances.
+      security: [{ admin: [] }]
+      responses: { '200': { description: Accounts. } }
+  /v1/admin/accounts/{id}/credit:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Add credit. The same ref is recorded only once.
+      security: [{ admin: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [amount, ref], properties: { amount: { type: integer }, ref: { type: string } } }
+      responses: { '200': { description: The new balance. } }
+  /v1/admin/accounts/{id}/disable:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Disable an account and destroy its devices.
+      security: [{ admin: [] }]
+      responses: { '200': { description: Done. } }
+  /v1/admin/accounts/{id}/enable:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Enable an account again.
+      security: [{ admin: [] }]
+      responses: { '200': { description: Done. } }
+  /v1/admin/accounts/{id}/rotate-token:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      summary: Replace an account's token. The new one is shown once.
+      security: [{ admin: [] }]
+      responses: { '200': { description: The new token. } }

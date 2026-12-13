@@ -1,0 +1,24 @@
+scripts/e2e-ec2.sh, 2026-12-12, us-east-2, under boundary v3 (second run, after
+the control-plane role was narrowed).
+A runner instance inside the network ran `nulldevice serve` with the ec2
+driver and drove two real device instances (t4g.small, Amazon Linux 2023).
+
+runner launched; waiting for its log (up to 20 minutes)
+/opt/nulldevice: OK
+PASS a device is created
+PASS a second device is created
+PASS commands run on the device
+PASS each device is its own machine
+PASS a device is not the control plane
+PASS files go in and come back
+PASS exit codes pass through
+PASS one device cannot reach another
+PASS the control plane can reach it
+PASS a device has no AWS credentials
+PASS a device can reach the web
+PASS a device cannot use other ports
+PASS extending moves the switch-off timer
+PASS no device is listed after destroy
+nulldevice listening on 127.0.0.1:8080
+OK: EC2 Linux devices work end to end
+instances still running: 0
