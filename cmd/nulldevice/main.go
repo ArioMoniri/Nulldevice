@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -62,6 +63,7 @@ Server settings (environment):
   NULLDEVICE_DATA_DIR         accounts, ledger and audit log (default ./nulldevice-data)
   NULLDEVICE_PRICE_LINUX      credit units per started minute; unset means free (no balances)
   NULLDEVICE_LISTEN           default 127.0.0.1:8080
+  NULLDEVICE_LOG_FORMAT       json for one JSON object per log line; plain text otherwise
   NULLDEVICE_LINUX_DRIVER     docker (default, containers on this machine) or ec2 (one instance per device)
   NULLDEVICE_WINDOWS_DRIVER   ec2 turns on Windows devices (one Windows Server instance per device); off by default
   NULLDEVICE_PRICE_WINDOWS    credit units per started minute of a Windows device
@@ -77,8 +79,26 @@ Server settings (environment):
   NULLDEVICE_MAX_TTL          seconds, default 3600
 `
 
+// setupLogs sends the log to w, as plain lines or, for format "json", as
+// one JSON object per line. It returns a function that undoes it.
+func setupLogs(format string, w io.Writer) (restore func()) {
+	prevOut, prevFlags, prevDefault := log.Writer(), log.Flags(), slog.Default()
+	if format == "json" {
+		// Setting the default also routes the standard log package here.
+		slog.SetDefault(slog.New(slog.NewJSONHandler(w, nil)))
+	} else {
+		log.SetFlags(0)
+		log.SetOutput(w)
+	}
+	return func() {
+		slog.SetDefault(prevDefault)
+		log.SetFlags(prevFlags)
+		log.SetOutput(prevOut)
+	}
+}
+
 func main() {
-	log.SetFlags(0)
+	setupLogs(os.Getenv("NULLDEVICE_LOG_FORMAT"), os.Stderr)
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
