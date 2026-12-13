@@ -24,6 +24,13 @@ The agent asks, naming the action and why; you add them as a new version of
 the boundary policy. Known already: activating cost allocation tags (step
 1), and security group rules need a test before the first instance.
 
+**Asked for now: the first Windows test.** The Windows driver is written
+but untested on a real machine. The session's own safety check refused
+the step that would test it (2026-12-13): applying `infra/dev` with
+`t3.medium` and `t3.large` added to `device_instance_types`, then running
+`E2E_WINDOWS=1 scripts/e2e-ec2.sh`. Say yes and the agent runs both; cost
+is one small Windows instance for about ten minutes.
+
 **Asked for now (optional, not urgent): network flow logs.** They record
 which addresses device instances talked to, which the legal drafts
 mention for abuse handling. The boundary refused `ec2:CreateFlowLogs` on

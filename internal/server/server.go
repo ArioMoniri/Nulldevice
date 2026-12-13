@@ -1105,10 +1105,19 @@ func (s *Server) platforms() []string {
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// A Windows path: a drive letter, then a normalised path with either kind
+// of slash. Network paths and drive-relative paths are refused.
+var windowsPath = regexp.MustCompile(`^[A-Za-z]:[\\/][^<>:"|?*\x00-\x1f]+$`)
+
 func cleanPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	p := r.URL.Query().Get("path")
-	if !strings.HasPrefix(p, "/") || path.Clean(p) != p || strings.ContainsRune(p, 0) || p == "/" {
-		fail(w, http.StatusBadRequest, "path must be an absolute, normalised file path such as /tmp/out.txt")
+	ok := strings.HasPrefix(p, "/") && path.Clean(p) == p && !strings.ContainsRune(p, 0) && p != "/"
+	if !ok && windowsPath.MatchString(p) {
+		rest := strings.ReplaceAll(p[2:], `\`, "/")
+		ok = path.Clean(rest) == rest && rest != "/"
+	}
+	if !ok {
+		fail(w, http.StatusBadRequest, `path must be an absolute, normalised file path such as /tmp/out.txt or C:\work\out.txt`)
 		return "", false
 	}
 	return p, true

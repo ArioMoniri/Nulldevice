@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -833,5 +834,24 @@ func TestErrorsCarryStableCodes(t *testing.T) {
 	do(t, ts3, "GET", "/v1/devices", token, nil)
 	if got := code(do(t, ts3, "GET", "/v1/devices", token, nil)); got != "rate_limited" {
 		t.Errorf("over the request rate: code %q", got)
+	}
+}
+
+func TestWindowsPathsAreAccepted(t *testing.T) {
+	ts, _, _ := newTest(t, nil)
+	_, body := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
+	var dev Device
+	json.Unmarshal(body, &dev)
+	for p, want := range map[string]int{
+		`C:\Users\Administrator\out.txt`: http.StatusNoContent,
+		`C:/work/out.txt`:                http.StatusNoContent,
+		`C:\work\..\secret.txt`:          http.StatusBadRequest,
+		`C:relative.txt`:                 http.StatusBadRequest,
+		`\\server\share\x`:               http.StatusBadRequest,
+	} {
+		resp, _ := do(t, ts, "PUT", "/v1/devices/"+dev.ID+"/files?path="+url.QueryEscape(p), token, []byte("x"))
+		if resp.StatusCode != want {
+			t.Errorf("path %q: got %d, want %d", p, resp.StatusCode, want)
+		}
 	}
 }

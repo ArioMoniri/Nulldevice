@@ -29,7 +29,8 @@ type Config struct {
 	Installation    string            // names this control plane; only its instances are swept
 	SubnetIDs       []string          // private subnets to launch into
 	SecurityGroupID string            // the devices group
-	ImageID         string            // machine image; empty picks the newest Amazon Linux 2023
+	ImageID         string            // machine image; empty picks the newest one matching ImageName
+	ImageName       string            // name pattern of Amazon's images; default is Amazon Linux 2023 for Architecture
 	Architecture    string            // "arm64" (default) or "x86_64", for picking the image
 	InstanceType    string            // default t4g.small
 	AgentPort       int               // default 7070
@@ -89,7 +90,11 @@ func (p *Provisioner) image(ctx context.Context) (string, error) {
 	v := url.Values{}
 	v.Set("Owner.1", "amazon")
 	v.Set("Filter.1.Name", "name")
-	v.Set("Filter.1.Value.1", "al2023-ami-2023.*-kernel-*-"+p.cfg.Architecture)
+	name := p.cfg.ImageName
+	if name == "" {
+		name = "al2023-ami-2023.*-kernel-*-" + p.cfg.Architecture
+	}
+	v.Set("Filter.1.Value.1", name)
 	v.Set("Filter.2.Name", "state")
 	v.Set("Filter.2.Value.1", "available")
 	var out struct {

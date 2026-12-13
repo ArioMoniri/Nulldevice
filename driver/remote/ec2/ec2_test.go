@@ -189,3 +189,20 @@ func TestLinuxUserData(t *testing.T) {
 		t.Error("a bad checksum produced a normal script")
 	}
 }
+
+func TestWindowsUserData(t *testing.T) {
+	const sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	ud := WindowsUserData(func() (string, error) { return "https://bucket.example.com/agent.exe?sig=1", nil }, sum)
+	s := ud(strings.Repeat("ab", 24), 7070, 10*time.Minute)
+	for _, want := range []string{"<powershell>", "</powershell>", "shutdown /s /t 780", "https://bucket.example.com/agent.exe?sig=1", sum, "Get-FileHash", "7070", strings.Repeat("ab", 24)} {
+		if !strings.Contains(s, want) {
+			t.Errorf("user data lacks %q", want)
+		}
+	}
+	if out := ud("tok'; Remove-Item C:\\ #", 7070, time.Minute); strings.Contains(out, "Invoke-WebRequest") {
+		t.Error("a bad token produced a normal script")
+	}
+	if got := WindowsExtend(10 * time.Minute); len(got) == 0 || !strings.Contains(strings.Join(got, " "), "780") {
+		t.Errorf("extend command: %v", got)
+	}
+}

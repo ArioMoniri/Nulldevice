@@ -63,6 +63,8 @@ Server settings (environment):
   NULLDEVICE_PRICE_LINUX      credit units per started minute; unset means free (no balances)
   NULLDEVICE_LISTEN           default 127.0.0.1:8080
   NULLDEVICE_LINUX_DRIVER     docker (default, containers on this machine) or ec2 (one instance per device)
+  NULLDEVICE_WINDOWS_DRIVER   ec2 turns on Windows devices (one Windows Server instance per device); off by default
+  NULLDEVICE_PRICE_WINDOWS    credit units per started minute of a Windows device
   NULLDEVICE_LINUX_IMAGE      default debian:stable-slim
   NULLDEVICE_ALLOWED_IMAGES   comma-separated extra images clients may ask for
   NULLDEVICE_DEVICE_NETWORK   docker network for devices; "none" cuts them off (default: its own network, on which devices cannot reach each other)
@@ -314,13 +316,23 @@ func serve(ctx context.Context) error {
 		// The variable was removed: its old token must stop working.
 		return err
 	}
-	prices := map[string]int64{}
-	if v := os.Getenv("NULLDEVICE_PRICE_LINUX"); v != "" {
-		p, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || p < 0 {
-			return errors.New("NULLDEVICE_PRICE_LINUX must be a number of credit units per minute")
+	drivers := []driver.Driver{linux}
+	if os.Getenv("NULLDEVICE_WINDOWS_DRIVER") == "ec2" {
+		w, err := ec2Windows(instanceName(dataDir))
+		if err != nil {
+			return err
 		}
-		prices["linux"] = p
+		drivers = append(drivers, w)
+	}
+	prices := map[string]int64{}
+	for platform, name := range map[string]string{"linux": "NULLDEVICE_PRICE_LINUX", "windows": "NULLDEVICE_PRICE_WINDOWS"} {
+		if v := os.Getenv(name); v != "" {
+			p, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || p < 0 {
+				return errors.New(name + " must be a number of credit units per minute")
+			}
+			prices[platform] = p
+		}
 	}
 	s, err := server.New(server.Config{
 		Store:          store,
@@ -334,7 +346,7 @@ func serve(ctx context.Context) error {
 		RatePerMinute:  rate,
 		MaxInFlight:    inFlight,
 		MaxSpendPerDay: int64(daily),
-	}, linux)
+	}, drivers...)
 	if err != nil {
 		return err
 	}
@@ -497,10 +509,26 @@ func dockerLinux(dataDir string, allowed []string) driver.Driver {
 // Credentials come from the environment if set, otherwise from the role of
 // the instance the control plane runs on.
 func ec2Linux(installation string) (driver.Driver, error) {
+	return ec2Device("linux", installation, os.Getenv("NULLDEVICE_AGENT_KEY"), os.Getenv("NULLDEVICE_AGENT_SHA256"))
+}
+
+// ec2Windows gives each Windows device its own EC2 instance running
+// Windows Server from Amazon's licence-included image. It shares the
+// network settings of the Linux driver and has its own agent binary:
+//
+//	NULLDEVICE_WINDOWS_AGENT_KEY / _SHA256   the Windows build of the agent
+//	NULLDEVICE_WINDOWS_INSTANCE_TYPE         default t3.medium
+func ec2Windows(installation string) (driver.Driver, error) {
+	// Its own installation name: each driver removes the machines of its
+	// installation that it does not know, and must not see the other's.
+	return ec2Device("windows", installation+"-windows", os.Getenv("NULLDEVICE_WINDOWS_AGENT_KEY"), os.Getenv("NULLDEVICE_WINDOWS_AGENT_SHA256"))
+}
+
+func ec2Device(platform, installation, key, sum string) (driver.Driver, error) {
 	region := os.Getenv("AWS_REGION")
-	bucket, key, sum := os.Getenv("NULLDEVICE_AGENT_BUCKET"), os.Getenv("NULLDEVICE_AGENT_KEY"), os.Getenv("NULLDEVICE_AGENT_SHA256")
+	bucket := os.Getenv("NULLDEVICE_AGENT_BUCKET")
 	if region == "" || bucket == "" || key == "" || sum == "" {
-		return nil, errors.New("the ec2 driver needs AWS_REGION, NULLDEVICE_AGENT_BUCKET, NULLDEVICE_AGENT_KEY and NULLDEVICE_AGENT_SHA256")
+		return nil, fmt.Errorf("the ec2 driver for %s needs AWS_REGION, NULLDEVICE_AGENT_BUCKET and the agent's key and checksum", platform)
 	}
 	creds := awsapi.FromEnv
 	if os.Getenv("AWS_ACCESS_KEY_ID") == "" {
@@ -520,19 +548,30 @@ func ec2Linux(installation string) (driver.Driver, error) {
 		}
 		return awsapi.PresignS3("GET", bucket, key, c, region, 15*time.Minute, time.Now(), "s3."+region+".amazonaws.com"), nil
 	}
-	prov, err := ec2prov.New(ec2prov.Config{
+	cfg := ec2prov.Config{
 		API:             &awsapi.EC2{Region: region, Creds: creds},
 		Installation:    installation,
 		SubnetIDs:       strings.Split(os.Getenv("NULLDEVICE_EC2_SUBNETS"), ","),
 		SecurityGroupID: os.Getenv("NULLDEVICE_EC2_SECURITY_GROUP"),
-		InstanceType:    os.Getenv("NULLDEVICE_EC2_INSTANCE_TYPE"),
 		Tags:            tags,
-		UserData:        ec2prov.LinuxUserData(link, sum),
-	})
+	}
+	extend, ready := ec2prov.LinuxExtend, 5*time.Minute
+	if platform == "windows" {
+		cfg.ImageName = "Windows_Server-2022-English-Full-Base-*"
+		cfg.Architecture = "x86_64"
+		cfg.InstanceType = env("NULLDEVICE_WINDOWS_INSTANCE_TYPE", "t3.medium")
+		cfg.UserData = ec2prov.WindowsUserData(link, sum)
+		// Windows takes several minutes to boot and run its start-up script.
+		extend, ready = ec2prov.WindowsExtend, 15*time.Minute
+	} else {
+		cfg.InstanceType = os.Getenv("NULLDEVICE_EC2_INSTANCE_TYPE")
+		cfg.UserData = ec2prov.LinuxUserData(link, sum)
+	}
+	prov, err := ec2prov.New(cfg)
 	if err != nil {
 		return nil, err
 	}
-	d := remote.New("linux", prov)
-	d.ExtendCommand = ec2prov.LinuxExtend
+	d := remote.New(platform, prov)
+	d.ExtendCommand, d.ReadyTimeout = extend, ready
 	return d, nil
 }

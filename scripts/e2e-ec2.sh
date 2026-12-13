@@ -28,12 +28,22 @@ key="agent/nulldevice-linux-arm64-$sum"
 run="e2e/$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM.log"
 $AWS s3 cp --only-show-errors --region "$region" "$tmp/nulldevice" "s3://$bucket/$key"
 go build -o "$tmp/presign" ./cmd/presign
+# With E2E_WINDOWS=1 a Windows device is tested too (several minutes more).
+win_env="" win_wait=25
+if [ "${E2E_WINDOWS:-}" = 1 ]; then
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$tmp/nulldevice.exe" ./cmd/nulldevice
+  wsum=$(sha256sum "$tmp/nulldevice.exe" | cut -d' ' -f1)
+  wkey="agent/nulldevice-windows-amd64-$wsum.exe"
+  $AWS s3 cp --only-show-errors --region "$region" "$tmp/nulldevice.exe" "s3://$bucket/$wkey"
+  win_env="export NULLDEVICE_WINDOWS_DRIVER=ec2 NULLDEVICE_WINDOWS_AGENT_KEY=$wkey NULLDEVICE_WINDOWS_AGENT_SHA256=$wsum"
+  win_wait=45
+fi
 get_url=$("$tmp/presign" GET "$bucket" "$key" "$region" 900)
 put_url=$("$tmp/presign" PUT "$bucket" "$run" "$region" 3000)
 
 cat > "$tmp/userdata.sh" <<UD
 #!/bin/bash
-shutdown -h +25
+shutdown -h +$win_wait
 exec > /var/log/nd-e2e.log 2>&1
 finish() { curl -sS -o /dev/null -T /var/log/nd-e2e.log '$put_url'; shutdown -h now; }
 trap finish EXIT
@@ -48,6 +58,7 @@ export NULLDEVICE_LINUX_DRIVER=ec2 AWS_REGION=$region
 export NULLDEVICE_EC2_SUBNETS=$subnets NULLDEVICE_EC2_SECURITY_GROUP=$devices_sg
 export NULLDEVICE_EC2_TAGS=Project=nulldevice,Env=dev,Owner=fleet
 export NULLDEVICE_AGENT_BUCKET=$bucket NULLDEVICE_AGENT_KEY=$key NULLDEVICE_AGENT_SHA256=$sum
+$win_env
 \$nd serve > /var/log/nd-serve.log 2>&1 &
 for _ in \$(seq 50); do curl -fs http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break; sleep 0.2; done
 fail=0
@@ -72,6 +83,18 @@ check "a device can reach the web"             "ok" "\$(\$nd exec "\$a" -- sh -c
 check "a device cannot use other ports"        "blocked" "\$(\$nd exec "\$a" -- sh -c 'timeout 5 bash -c "</dev/tcp/smtp.gmail.com/25" 2>/dev/null && echo open || echo blocked')"
 \$nd extend "\$a" 1800 >/dev/null
 check "extending moves the switch-off timer"   "later" "\$(\$nd exec "\$a" -- sh -c 'u=\$(sed -n s/^USEC=//p /run/systemd/shutdown/scheduled); [ \$((u/1000000 - \$(date +%s))) -gt 1100 ] && echo later || echo early')"
+if [ -n "\${NULLDEVICE_WINDOWS_DRIVER:-}" ]; then
+  w=\$(\$nd create windows 1800)
+  check "a Windows device is created"            "dev_" "\${w:0:4}"
+  check "commands run on Windows"                "Windows" "\$(\$nd exec "\$w" -- cmd /c ver | grep -o Windows | head -1)"
+  \$nd push "\$w" /tmp/in.txt 'C:\work\in.txt'
+  \$nd exec "\$w" -- cmd /c 'type C:\work\in.txt > C:\work\out.txt'
+  check "files go in and come back on Windows"   "hello from the host" "\$(\$nd pull "\$w" 'C:\work\out.txt' - | tr -d '\r')"
+  \$nd exec "\$w" -- cmd /c 'exit 7'; check "exit codes pass through on Windows" "7" "\$?"
+  check "a Windows device cannot reach a Linux one" "blocked" "\$(\$nd exec "\$w" -- powershell -Command "if ((Test-NetConnection \$ipb -Port 7070 -WarningAction SilentlyContinue).TcpTestSucceeded) {'open'} else {'blocked'}" | tr -d '\r')"
+  check "a Windows device has no AWS credentials" "none" "\$(\$nd exec "\$w" -- powershell -Command "try { \\\$t = Invoke-RestMethod -Method Put -Uri http://169.254.169.254/latest/api/token -Headers @{'X-aws-ec2-metadata-token-ttl-seconds'='60'} -TimeoutSec 3; Invoke-RestMethod -Uri http://169.254.169.254/latest/meta-data/iam/security-credentials/ -Headers @{'X-aws-ec2-metadata-token'=\\\$t} -TimeoutSec 3 | Out-Null; 'some' } catch { 'none' }" | tr -d '\r')"
+  \$nd destroy "\$w"
+fi
 \$nd destroy "\$a"; \$nd destroy "\$b"
 check "no device is listed after destroy"      "0" "\$(\$nd ls | grep -c dev_)"
 grep -iv token /var/log/nd-serve.log | tail -20
@@ -89,7 +112,7 @@ runner=$($AWS ec2 run-instances --region "$region" --image-id "$ami" --instance-
   --tag-specifications "ResourceType=instance,Tags=[$tags]" "ResourceType=volume,Tags=[$tags]" "ResourceType=network-interface,Tags=[$tags]" \
   --query 'Instances[0].InstanceId' --output text)
 echo "runner launched; waiting for its log (up to 20 minutes)"
-for _ in $(seq 120); do
+for _ in $(seq $((win_wait * 6 + 30))); do
   if $AWS s3 cp --only-show-errors --region "$region" "s3://$bucket/$run" "$tmp/result.log" 2>/dev/null; then break; fi
   sleep 10
 done

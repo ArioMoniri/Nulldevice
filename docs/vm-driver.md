@@ -74,6 +74,23 @@ and switches itself off. Cost: cents per run.
 image with the agent built in comes next. A permanent control-plane
 instance with a public entry point is not set up yet.
 
+## Windows (written, not yet run on a real machine)
+
+`NULLDEVICE_WINDOWS_DRIVER=ec2` adds Windows devices: one instance of
+Amazon's licence-included Windows Server 2022 image per device, the same
+guest agent built for Windows, started by a PowerShell start-up script
+from a scheduled task. Files take Windows paths (`C:\work\out.txt`).
+
+Status: the start-up script, the path rules and the wiring have unit
+tests, and the agent builds for Windows. **It has not been run on a real
+Windows instance.** Two things are needed first, both the owner's call:
+add `t3.medium` and `t3.large` to `device_instance_types` in
+`infra/dev/variables.tf` and apply (this widens what the control-plane
+role may launch), then run `E2E_WINDOWS=1 scripts/e2e-ec2.sh` (a Windows
+instance for about ten minutes: cents). Known gap: when a command is
+stopped at its time limit on Windows, programs it started are not
+stopped with it yet.
+
 ## The other platforms
 
 | Platform | Machine | Blocked on |
