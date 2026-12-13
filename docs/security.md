@@ -147,3 +147,17 @@ four with tests.
   state bucket to Nulldevice roles (it would also lock out the account's
   own administrators, which is the owner's call).
 
+## Third review (2026-12-13)
+
+Fixed: the outside command time limit now fires before the server's own,
+so a cheating device gets "timed out" and not an error; a Windows working
+directory is accepted; a half-written audit line no longer breaks the
+chain; a removed device network is made again, and one that lets
+containers talk is refused; a failed audit rotation no longer drops
+later lines; a timed-out command on Windows also stops the programs it
+started; the operator's notes on credit are not shown to customers. The
+Windows start-up script was changed where the review expected it to fail
+on a real machine; it is still untested there. Open: the audit log's
+older history can be cut from the front or rotated away early (issue
+filed).
+

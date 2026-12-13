@@ -855,3 +855,17 @@ func TestWindowsPathsAreAccepted(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsWorkingDirectoryIsAccepted(t *testing.T) {
+	ts, d, _ := newTest(t, nil)
+	_, body := do(t, ts, "POST", "/v1/devices", token, []byte(`{"platform":"fake"}`))
+	var dev Device
+	json.Unmarshal(body, &dev)
+	resp, body := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/exec", token, []byte(`{"command":["cmd","/c","dir"],"cwd":"C:\\work"}`))
+	if resp.StatusCode != http.StatusOK || d.LastExec.Dir != `C:\work` {
+		t.Errorf("exec with a Windows cwd: %d %s (driver saw %q)", resp.StatusCode, body, d.LastExec.Dir)
+	}
+	if resp, _ := do(t, ts, "POST", "/v1/devices/"+dev.ID+"/exec", token, []byte(`{"command":["x"],"cwd":"relative"}`)); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a relative cwd: got %d", resp.StatusCode)
+	}
+}

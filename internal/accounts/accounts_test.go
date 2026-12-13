@@ -320,3 +320,21 @@ func TestSpentSinceIgnoresRefundsOfOlderCharges(t *testing.T) {
 		t.Errorf("a charge up to the cap: %v", err)
 	}
 }
+
+// A crash in the middle of writing an audit line leaves half a line. It
+// must not poison the chain for everything written afterwards.
+func TestAHalfWrittenAuditLineIsDropped(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	s.Audit("acct_1", "device.create", "dev_1", "ok")
+	s.Close()
+	f, _ := os.OpenFile(filepath.Join(dir, "audit.log"), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"account":"acct_1","action":"device.ex`)
+	f.Close()
+	s, _ = Open(dir)
+	s.Audit("acct_1", "device.destroy", "dev_1", "ok")
+	s.Close()
+	if n, _, err := VerifyAudit(dir); err != nil || n != 2 {
+		t.Errorf("after a half-written line: %d lines, %v", n, err)
+	}
+}

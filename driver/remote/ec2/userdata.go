@@ -87,11 +87,12 @@ try {
   [IO.File]::WriteAllText('C:\nulldevice\agent-token', '%s')
   icacls C:\nulldevice /inheritance:r /grant 'SYSTEM:(OI)(CI)F' /grant 'Administrators:(OI)(CI)F' | Out-Null
   New-NetFirewallRule -DisplayName 'nulldevice agent' -Direction Inbound -Protocol TCP -LocalPort %d -Action Allow | Out-Null
-  [Environment]::SetEnvironmentVariable('NULLDEVICE_AGENT_TOKEN_FILE', 'C:\nulldevice\agent-token', 'Machine')
-  [Environment]::SetEnvironmentVariable('NULLDEVICE_AGENT_LISTEN', '0.0.0.0:%d', 'Machine')
-  $action = New-ScheduledTaskAction -Execute 'C:\nulldevice\nulldevice.exe' -Argument 'agent' -WorkingDirectory 'C:\Users\Administrator'
+  # The settings go on the command line: a scheduled task does not see
+  # machine-wide variables set after the task service started.
+  $run = '/c "set NULLDEVICE_AGENT_TOKEN_FILE=C:\nulldevice\agent-token&& set NULLDEVICE_AGENT_LISTEN=0.0.0.0:%d&& C:\nulldevice\nulldevice.exe agent"'
+  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $run -WorkingDirectory 'C:\nulldevice'
   $trigger = New-ScheduledTaskTrigger -AtStartup
-  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest
+  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName 'nulldevice-agent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
   Start-ScheduledTask -TaskName 'nulldevice-agent'

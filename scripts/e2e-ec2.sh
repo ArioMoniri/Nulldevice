@@ -111,7 +111,7 @@ runner=$($AWS ec2 run-instances --region "$region" --image-id "$ami" --instance-
   --metadata-options HttpTokens=required,HttpPutResponseHopLimit=1 \
   --tag-specifications "ResourceType=instance,Tags=[$tags]" "ResourceType=volume,Tags=[$tags]" "ResourceType=network-interface,Tags=[$tags]" \
   --query 'Instances[0].InstanceId' --output text)
-echo "runner launched; waiting for its log (up to 20 minutes)"
+echo "runner launched; waiting for its log (up to $((win_wait + 5)) minutes)"
 for _ in $(seq $((win_wait * 6 + 30))); do
   if $AWS s3 cp --only-show-errors --region "$region" "s3://$bucket/$run" "$tmp/result.log" 2>/dev/null; then break; fi
   sleep 10

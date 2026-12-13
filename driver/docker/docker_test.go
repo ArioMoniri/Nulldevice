@@ -227,11 +227,37 @@ func TestTimeLimitHoldsWhenTheDeviceCheats(t *testing.T) {
 		t.Fatalf("could not plant the fake: %v %s", err, res.Stderr)
 	}
 	start := time.Now()
-	res, err := d.Exec(ctx, h, driver.ExecRequest{Command: []string{"sleep", "60"}, Timeout: time.Second})
+	// The server gives the driver five seconds past the limit, no more.
+	callCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	res, err := d.Exec(callCtx, h, driver.ExecRequest{Command: []string{"sleep", "60"}, Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(start); took > 15*time.Second || !res.TimedOut {
 		t.Errorf("the command ran %v, timed out: %v", took.Round(time.Second), res.TimedOut)
 	}
+}
+
+// If someone removes the device network while no device runs, the driver
+// must make it again instead of failing every start until a restart.
+func TestDeviceNetworkComesBack(t *testing.T) {
+	if exec.Command("docker", "version").Run() != nil {
+		t.Skip("no Docker daemon")
+	}
+	ctx := context.Background()
+	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-netback"})
+	h, err := d.Create(ctx, driver.Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Destroy(ctx, h)
+	if out, err := exec.Command("docker", "network", "rm", "nulldevice-test-netback").CombinedOutput(); err != nil {
+		t.Fatalf("could not remove the network: %s", out)
+	}
+	h, err = d.Create(ctx, driver.Spec{})
+	if err != nil {
+		t.Fatalf("no device after the network was removed: %v", err)
+	}
+	d.Destroy(ctx, h)
 }

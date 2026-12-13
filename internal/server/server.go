@@ -553,7 +553,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, d *device) {
 		fail(w, http.StatusBadRequest, `command must be a non-empty list, for example ["sh","-c","uname -a"]`)
 		return
 	}
-	if req.Cwd != "" && (!strings.HasPrefix(req.Cwd, "/") || strings.ContainsRune(req.Cwd, 0)) {
+	if req.Cwd != "" && (strings.ContainsRune(req.Cwd, 0) || !(strings.HasPrefix(req.Cwd, "/") || windowsPath.MatchString(req.Cwd))) {
 		fail(w, http.StatusBadRequest, "cwd must be an absolute path")
 		return
 	}
@@ -759,7 +759,8 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	for i := len(all) - 1; i >= 0 && len(out) < limit; i-- {
 		e := all[i]
 		row := map[string]any{"at": e.At, "kind": e.Kind, "amount": e.Amount, "ref": e.Ref}
-		if e.Note != "" {
+		// Notes on credit are the operator's own; the customer sees the rest.
+		if e.Note != "" && e.Kind != "credit" {
 			row["note"] = e.Note
 		}
 		if e.Minutes > 0 {

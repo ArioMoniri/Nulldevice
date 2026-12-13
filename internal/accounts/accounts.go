@@ -139,6 +139,13 @@ func Open(dir string) (*Store, error) {
 	if s.audit, err = os.OpenFile(filepath.Join(dir, "audit.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
 		return nil, err
 	}
+	// A crash can leave half a line at the end. Cut it off, as for the
+	// ledger, or every later line would be glued to it.
+	if b, err := os.ReadFile(filepath.Join(dir, "audit.log")); err == nil && len(b) > 0 && b[len(b)-1] != '\n' {
+		if err := s.audit.Truncate(int64(bytes.LastIndexByte(b, '\n') + 1)); err != nil {
+			return nil, err
+		}
+	}
 	// Continue the chain where the last run stopped.
 	for _, name := range []string{"audit.log.1", "audit.log"} {
 		lines := auditFile(filepath.Join(dir, name))
@@ -435,12 +442,17 @@ func (s *Store) Audit(account, action, device, result string) {
 	tooOld := !s.auditStart.IsZero() && now.Sub(s.auditStart) > auditKeep/2
 	if tooBig || tooOld {
 		p := filepath.Join(s.dir, "audit.log")
-		s.audit.Close()
-		os.Rename(p, p+".1")
-		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-			s.audit = f
+		// Rotate only if the new file can be opened; otherwise keep
+		// writing to the old one rather than losing every later line.
+		if err := os.Rename(p, p+".1"); err == nil {
+			if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				s.audit.Close()
+				s.audit = f
+				s.auditStart = time.Time{}
+			} else {
+				os.Rename(p+".1", p)
+			}
 		}
-		s.auditStart = time.Time{}
 	}
 	b, _ := json.Marshal(map[string]string{"at": now.Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result, "prev": s.auditPrev})
 	if _, err := s.audit.Write(append(b, '\n')); err == nil {

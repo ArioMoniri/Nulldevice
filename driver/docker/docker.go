@@ -42,9 +42,8 @@ type Config struct {
 }
 
 type Driver struct {
-	cfg      Config
-	netMu    sync.Mutex
-	netReady bool // the driver's own network exists
+	cfg   Config
+	netMu sync.Mutex // one check or creation of the device network at a time
 }
 
 func New(cfg Config) *Driver {
@@ -231,13 +230,14 @@ func (d *Driver) Exec(ctx context.Context, h string, req driver.ExecRequest) (dr
 	args = append(args, req.Command...)
 	start := time.Now()
 	// The device's own "timeout" program is the tenant's to replace, so
-	// there is a second limit from outside, a little later: the call ends
+	// there is a second limit from outside, 3 seconds later (the
+	// server waits 5, so this one fires first): the call ends
 	// then whatever the device does. A process the tenant kept alive this
 	// way stays inside the device's own CPU, memory and lifetime limits.
 	runCtx := ctx
 	if secs > 0 {
 		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(secs)*time.Second+5*time.Second)
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(secs)*time.Second+3*time.Second)
 		defer cancel()
 	}
 	out, errb, code, err := run(runCtx, req.Stdin, req.MaxOutput, args...)
@@ -402,16 +402,18 @@ func (d *Driver) network(ctx context.Context) (string, error) {
 	name := "nulldevice-" + d.cfg.Instance
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
-	if d.netReady {
-		return name, nil
+	// Checked on every start (it is quick): the network may have been
+	// removed behind our back while no device was running.
+	out, _, code, err := run(ctx, nil, 4096, "network", "inspect", "--format", `{{index .Options "com.docker.network.bridge.enable_icc"}}`, name)
+	if err == nil && code == 0 && strings.TrimSpace(string(out.data)) != "false" {
+		return "", fmt.Errorf("a network named %s exists but lets containers talk to each other; remove it or set a network yourself", name)
 	}
-	if _, _, code, err := run(ctx, nil, 0, "network", "inspect", name); err != nil || code != 0 {
+	if err != nil || code != 0 {
 		_, errb, code, err := run(ctx, nil, 0, "network", "create", "--label", "nulldevice=1",
 			"-o", "com.docker.network.bridge.enable_icc=false", name)
 		if err != nil || code != 0 {
 			return "", fmt.Errorf("the device network could not be made: %s", firstLine(errb, err))
 		}
 	}
-	d.netReady = true
 	return name, nil
 }
