@@ -114,12 +114,21 @@ fixed and tested.
 
 Every action on a device is one line in `audit.log` in the data
 directory. Each line carries the hash of the line before it, so a changed
-or removed line breaks the chain; `nulldevice admin audit-verify` checks
-it and prints the hash of the last line (the head). Someone who can write
-the file can still cut lines off the end or rewrite the whole file, and
-that cannot be seen from the file alone: copy the head somewhere else from
-time to time and compare. Lines are kept for at most 90 days: the file is
-closed after 45 days (or 64 MiB) and one closed file is kept.
+or removed line breaks the chain, wherever it is: in the middle, or at
+the front. `nulldevice admin audit-verify` checks it and prints the
+number of lines ever written and the hash of the last one (the head).
+
+The current file is closed after 45 days or 64 MiB. Up to eight closed
+files are kept; one is dropped when it was closed more than 45 days ago,
+so no line is kept longer than 90 days. What is dropped is recorded
+(`audit.base`), so the rest still verifies and a file deleted by hand
+shows. A very busy account can still fill all nine files (about 576 MiB)
+and so shorten how far back the log reaches.
+
+Someone who can write the files can still cut lines off the end, or
+replace everything including the record of what was dropped. That cannot
+be seen from the files alone: copy the head somewhere else from time to
+time and compare.
 
 ## Review of the limits and the HTTP connector (2026-12-12)
 

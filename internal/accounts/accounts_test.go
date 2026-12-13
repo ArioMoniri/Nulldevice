@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -336,5 +337,52 @@ func TestAHalfWrittenAuditLineIsDropped(t *testing.T) {
 	s.Close()
 	if n, _, err := VerifyAudit(dir); err != nil || n != 2 {
 		t.Errorf("after a half-written line: %d lines, %v", n, err)
+	}
+}
+
+// History cut from the front must show, not only changes in the middle.
+func TestAuditLogShowsHistoryCutFromTheFront(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	for i := 0; i < 4; i++ {
+		s.Audit("acct_1", "device.exec", "dev_1", "ok")
+	}
+	s.Close()
+	lines := auditLines(t, dir)
+	os.WriteFile(filepath.Join(dir, "audit.log"), []byte(strings.Join(lines[2:], "\n")+"\n"), 0o600)
+	if _, _, err := VerifyAudit(dir); err == nil {
+		t.Error("two lines cut from the front were not noticed")
+	}
+}
+
+// A busy or hostile account must not be able to push older lines out in
+// hours: several closed files are kept, and what is dropped is recorded,
+// so the rest still verifies and a deleted file shows.
+func TestAuditLogKeepsSeveralFilesAndRecordsWhatItDrops(t *testing.T) {
+	old := auditMax
+	auditMax = 300 // a few lines per file
+	defer func() { auditMax = old }()
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	const total = 80
+	for i := 0; i < total; i++ {
+		s.Audit("acct_1", "device.exec", "dev_1", "ok")
+	}
+	s.Close()
+	for k := 1; k <= auditFiles; k++ {
+		if _, err := os.Stat(filepath.Join(dir, "audit.log."+strconv.Itoa(k))); err != nil {
+			t.Fatalf("closed file %d is missing: %v", k, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "audit.log."+strconv.Itoa(auditFiles+1))); err == nil {
+		t.Error("more closed files are kept than the limit")
+	}
+	n, _, err := VerifyAudit(dir)
+	if err != nil || n != total {
+		t.Fatalf("after dropping old files: %d lines counted (want %d, dropped ones included), %v", n, total, err)
+	}
+	os.Remove(filepath.Join(dir, "audit.log."+strconv.Itoa(auditFiles)))
+	if _, _, err := VerifyAudit(dir); err == nil {
+		t.Error("a deleted closed file was not noticed")
 	}
 }

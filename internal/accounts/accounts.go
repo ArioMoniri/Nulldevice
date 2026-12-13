@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -147,19 +148,22 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	// Continue the chain where the last run stopped.
-	for _, name := range []string{"audit.log.1", "audit.log"} {
-		lines := auditFile(filepath.Join(dir, name))
+	for _, path := range auditPaths(dir) {
+		lines := auditFile(path)
 		if len(lines) == 0 {
 			continue
 		}
 		s.auditPrev = lineHash(lines[len(lines)-1])
-		if name == "audit.log" {
+		if filepath.Base(path) == "audit.log" {
 			var first struct {
 				At time.Time `json:"at"`
 			}
 			json.Unmarshal(lines[0], &first)
 			s.auditStart = first.At
 		}
+	}
+	if s.auditPrev == "" {
+		s.auditPrev = readAuditBase(dir).Head // everything on disk was dropped
 	}
 	return s, nil
 }
@@ -433,26 +437,14 @@ func (s *Store) Audit(account, action, device, result string) {
 	now := time.Now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Keep one previous file. By size: the log is fed by customers and
-	// must not be able to fill the disk the ledger lives on. By age: a
-	// file is closed after half the retention period and dropped at the
-	// next rotation, so nothing is kept longer than the whole period.
+	// Close the file when it is large (the log is fed by customers and
+	// must not fill the disk the ledger lives on) or after half the
+	// retention period.
 	fi, err := s.audit.Stat()
 	tooBig := err == nil && fi.Size() > auditMax
 	tooOld := !s.auditStart.IsZero() && now.Sub(s.auditStart) > auditKeep/2
 	if tooBig || tooOld {
-		p := filepath.Join(s.dir, "audit.log")
-		// Rotate only if the new file can be opened; otherwise keep
-		// writing to the old one rather than losing every later line.
-		if err := os.Rename(p, p+".1"); err == nil {
-			if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-				s.audit.Close()
-				s.audit = f
-				s.auditStart = time.Time{}
-			} else {
-				os.Rename(p+".1", p)
-			}
-		}
+		s.rotateAudit(now)
 	}
 	b, _ := json.Marshal(map[string]string{"at": now.Format(time.RFC3339), "account": account, "action": action, "device": device, "result": result, "prev": s.auditPrev})
 	if _, err := s.audit.Write(append(b, '\n')); err == nil {
@@ -463,10 +455,100 @@ func (s *Store) Audit(account, action, device, result string) {
 	}
 }
 
+var auditMax int64 = 64 << 20 // size at which the current file is closed
+
 const (
-	auditMax  = 64 << 20
-	auditKeep = 90 * 24 * time.Hour // how long audit lines are kept at most
+	auditKeep  = 90 * 24 * time.Hour // how long audit lines are kept at most
+	auditFiles = 8                   // closed files kept, at most
 )
+
+// auditBase records what rotation has dropped: the hash of the last
+// dropped line, which the oldest kept line must point to, and how many
+// lines went. Without it, lines missing from the front could not be told
+// from lines dropped on purpose.
+type auditBase struct {
+	Head    string `json:"head"`
+	Dropped int    `json:"dropped"`
+}
+
+func readAuditBase(dir string) auditBase {
+	var b auditBase
+	if raw, err := os.ReadFile(filepath.Join(dir, "audit.base")); err == nil {
+		json.Unmarshal(raw, &b)
+	}
+	return b
+}
+
+// auditPaths lists the audit files that exist, oldest first.
+func auditPaths(dir string) []string {
+	var out []string
+	for k := auditFiles + 1; k >= 1; k-- {
+		p := filepath.Join(dir, "audit.log."+strconv.Itoa(k))
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
+	}
+	return append(out, filepath.Join(dir, "audit.log"))
+}
+
+// rotateAudit closes the current audit file and starts a new one. Closed
+// files move up one number. A closed file is dropped when there are too
+// many or when it was closed more than half the retention period ago
+// (its lines are then between half and the whole period old). Called
+// with the store locked.
+func (s *Store) rotateAudit(now time.Time) {
+	name := func(k int) string { return filepath.Join(s.dir, "audit.log."+strconv.Itoa(k)) }
+	// Find the newest closed file that must go; all older ones go too.
+	drop := 0
+	for k := 1; k <= auditFiles; k++ {
+		fi, err := os.Stat(name(k))
+		if err != nil {
+			continue
+		}
+		if k == auditFiles || now.Sub(fi.ModTime()) > auditKeep/2 {
+			drop = k
+			break
+		}
+	}
+	if drop > 0 {
+		base := readAuditBase(s.dir)
+		for k := auditFiles; k >= drop; k-- {
+			if lines := auditFile(name(k)); len(lines) > 0 {
+				base.Dropped += len(lines)
+				if k == drop {
+					base.Head = lineHash(lines[len(lines)-1])
+				}
+			}
+		}
+		// Record first, delete second: a crash in between leaves extra
+		// lines, never a gap that looks like tampering in reverse.
+		raw, _ := json.Marshal(base)
+		tmp := filepath.Join(s.dir, "audit.base.tmp")
+		if os.WriteFile(tmp, raw, 0o600) != nil || os.Rename(tmp, filepath.Join(s.dir, "audit.base")) != nil {
+			return // cannot record the drop: do not rotate now
+		}
+		for k := auditFiles; k >= drop; k-- {
+			os.Remove(name(k))
+		}
+	}
+	for k := auditFiles - 1; k >= 1; k-- {
+		if _, err := os.Stat(name(k)); err == nil {
+			os.Rename(name(k), name(k+1))
+		}
+	}
+	p := filepath.Join(s.dir, "audit.log")
+	// Rotate only if the new file can be opened; otherwise keep writing
+	// to the old one rather than losing every later line.
+	if err := os.Rename(p, name(1)); err == nil {
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			s.audit.Close()
+			s.audit = f
+			s.auditStart = time.Time{}
+		} else {
+			os.Rename(name(1), p)
+		}
+	}
+}
 
 func lineHash(line []byte) string {
 	sum := sha256.Sum256(line)
@@ -489,15 +571,21 @@ func auditFile(path string) [][]byte {
 }
 
 // VerifyAudit checks the audit log in dir: every line must carry the hash
-// of the line before it. It returns the number of lines and the hash of
-// the last one (the head). A changed or removed line is an error. Lines
-// cut off the end cannot be seen from the file alone: keep the head
-// somewhere else from time to time and compare. Lines written before
-// chaining existed carry no hash and are passed over.
+// of the line before it, and the oldest line must follow the last line
+// that rotation dropped (or be the very first). It returns the number of
+// lines ever written, dropped ones included, and the hash of the last one
+// (the head). A changed or removed line is an error, wherever it was.
+// Lines cut off the end, or the whole directory replaced, cannot be seen
+// from the files alone: keep the head somewhere else from time to time
+// and compare. Lines written before chaining existed carry no hash and
+// are passed over.
 func VerifyAudit(dir string) (lines int, head string, err error) {
-	prev, chained := "", false
-	for _, name := range []string{"audit.log.1", "audit.log"} {
-		for i, l := range auditFile(filepath.Join(dir, name)) {
+	base := readAuditBase(dir)
+	prev, chained := base.Head, base.Head != ""
+	lines = base.Dropped
+	for _, path := range auditPaths(dir) {
+		name := filepath.Base(path)
+		for i, l := range auditFile(path) {
 			var e map[string]string
 			if json.Unmarshal(l, &e) != nil {
 				return lines, head, fmt.Errorf("%s line %d is not a valid entry", name, i+1)
@@ -506,8 +594,7 @@ func VerifyAudit(dir string) (lines int, head string, err error) {
 			if !has && chained {
 				return lines, head, fmt.Errorf("%s line %d carries no link to the line before it", name, i+1)
 			}
-			// The oldest line kept points at a line that was dropped.
-			if has && chained && p != prev {
+			if has && p != prev {
 				return lines, head, fmt.Errorf("%s line %d does not follow the line before it: something was changed or removed", name, i+1)
 			}
 			chained = chained || has
