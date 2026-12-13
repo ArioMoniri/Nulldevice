@@ -16,7 +16,11 @@ export NO_PROXY="127.0.0.1,localhost" no_proxy="127.0.0.1,localhost"
 
 "$bin" serve > "$tmp/serve.log" 2>&1 &
 server=$!
-cleanup() { kill -TERM "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true; }
+cleanup() {
+  kill -TERM "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true
+  # Each run has its own instance name and so its own device network.
+  [ -f "$tmp/data/instance" ] && docker network rm "nulldevice-$(cat "$tmp/data/instance")" >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 for _ in $(seq 50); do curl -fs "$NULLDEVICE_URL/healthz" >/dev/null 2>&1 && break; sleep 0.1; done
 

@@ -78,5 +78,8 @@ jobs:
       - name: End to end through the CLI and MCP server
         run: scripts/e2e-linux.sh
 
+      - name: The host firewall keeps devices off the host
+        run: sudo scripts/test-device-firewall.sh
+
       - name: The control plane image builds
         run: docker build -t nulldevice:ci .

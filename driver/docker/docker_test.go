@@ -109,7 +109,9 @@ func TestHardeningAndLeaks(t *testing.T) {
 	// Its own instance name: sweeping must never touch anyone else's
 	// devices, including a self-hoster's real ones on this machine.
 	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-leaks"})
+	t.Cleanup(func() { exec.Command("docker", "network", "rm", "nulldevice-test-leaks").Run() })
 	other := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-other"})
+	t.Cleanup(func() { exec.Command("docker", "network", "rm", "nulldevice-test-other").Run() })
 	keep, err := other.Create(ctx, driver.Spec{})
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +187,7 @@ func TestDevicesCannotReachEachOther(t *testing.T) {
 	}
 	ctx := context.Background()
 	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-net"})
+	t.Cleanup(func() { exec.Command("docker", "network", "rm", "nulldevice-test-net").Run() })
 	a, err := d.Create(ctx, driver.Spec{Tenant: "acct_a"})
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +219,7 @@ func TestTimeLimitHoldsWhenTheDeviceCheats(t *testing.T) {
 	}
 	ctx := context.Background()
 	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-cheat"})
+	t.Cleanup(func() { exec.Command("docker", "network", "rm", "nulldevice-test-cheat").Run() })
 	h, err := d.Create(ctx, driver.Spec{})
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +251,7 @@ func TestDeviceNetworkComesBack(t *testing.T) {
 	}
 	ctx := context.Background()
 	d := New(Config{DefaultImage: "debian:stable-slim", Instance: "test-netback"})
+	t.Cleanup(func() { exec.Command("docker", "network", "rm", "nulldevice-test-netback").Run() })
 	h, err := d.Create(ctx, driver.Spec{})
 	if err != nil {
 		t.Fatal(err)

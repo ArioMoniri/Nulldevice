@@ -167,6 +167,9 @@ func (d *Driver) Create(ctx context.Context, spec driver.Spec) (string, error) {
 // daemon. The control plane calls it at start, when it knows of no
 // devices, so anything still labelled is left over from a previous run.
 func (d *Driver) Sweep(ctx context.Context) (int, error) {
+	// Make the device network now, so that the operator's firewall rules
+	// (scripts/device-firewall.sh) can be put in place before any device.
+	d.network(ctx)
 	out, errb, code, err := run(ctx, nil, 0, "ps", "--all", "--quiet", "--no-trunc", "--filter", "label=nulldevice.instance="+d.cfg.Instance)
 	if err != nil || code != 0 {
 		return 0, fmt.Errorf("docker ps: %s", firstLine(errb, err))

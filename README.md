@@ -44,6 +44,10 @@ nd extend "$id" 300                     # five more minutes
 nd destroy "$id"
 ```
 
+Before letting anyone else use it, run `sudo scripts/device-firewall.sh`
+on the machine (after each boot): it keeps devices away from the host and
+its private network. See `docs/security.md`.
+
 To use the CLI from your own shell instead, build it (Go 1.24):
 `go build -o nulldevice ./cmd/nulldevice`. It talks to
 `http://127.0.0.1:8080` unless `NULLDEVICE_URL` says otherwise.
