@@ -84,6 +84,15 @@ d=$(sample nodate)
 printf 'provider "registry.opentofu.org/hashicorp/aws" {\n  version = "0.0.0-does-not-exist"\n}\n' > "$d/infra/.terraform.lock.hcl"
 expect fail "dependency with no release date is rejected" scripts/check-cooldown.sh "$d"
 
+# Container images: pinned by digest, and the digest old enough.
+d=$(sample image)
+printf 'FROM golang:1.24-bookworm\n' > "$d/Dockerfile"
+expect fail "container image without a digest is rejected" scripts/check-cooldown.sh "$d"
+d=$(sample youngimage)
+grep -m1 '^FROM ' Dockerfile > "$d/Dockerfile"
+printf 'COOLDOWN_DAYS=100000\n' > "$d/ci/tools.env"
+expect fail "container image younger than the cooldown is rejected" scripts/check-cooldown.sh "$d"
+
 # The repository itself passes all four.
 expect pass "repository: actions pinned"      scripts/check-pinned-actions.sh
 expect pass "repository: no credentials"      scripts/check-secrets.sh

@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /nulldevice ./cmd/nulld
 
 # The Linux driver shells out to the docker CLI, so the runtime image is
 # the official CLI image.
-FROM ${REGISTRY}/docker:29-cli@sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a525341911346348173c35
+FROM ${REGISTRY}/docker:29.10.0-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d
 COPY --from=build /nulldevice /usr/local/bin/nulldevice
 ENV NULLDEVICE_LISTEN=0.0.0.0:8080
 EXPOSE 8080
